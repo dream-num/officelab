@@ -78,7 +78,7 @@ const image = await doc.insertImage({
   imageSourceType: api.Enum.ImageSourceType.BASE64,
   width: 320,
   height: 180,
-  wrappingStyle: api.Enum.DocsImageWrappingStyle.INLINE,
+  wrappingStyle: api.Enum.TextWrappingStyle.INLINE,
   textRange: {
     startOffset: range.startOffset,
     endOffset: range.startOffset,
