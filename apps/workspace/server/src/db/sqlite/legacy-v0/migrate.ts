@@ -118,6 +118,8 @@ export function migrateLegacyV0(database: DatabaseSync): void {
       ALTER TABLE worktrees ADD COLUMN issue_id TEXT REFERENCES issues(id) ON DELETE SET NULL CHECK (issue_id IS NULL OR kind = 'team');
       ALTER TABLE users ADD COLUMN email TEXT COLLATE NOCASE;
       ALTER TABLE users ADD COLUMN kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human', 'agent'));
+      ALTER TABLE users ADD COLUMN country_code TEXT;
+      ALTER TABLE users ADD COLUMN region_code TEXT;
     `);
     database.exec(readTargetSchema());
     copyCoreData(database, files, resourceByNode);

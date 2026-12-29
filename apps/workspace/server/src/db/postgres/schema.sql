@@ -6,7 +6,9 @@ CREATE TABLE users (
   created_at BIGINT NOT NULL,
   updated_at BIGINT NOT NULL,
   email TEXT,
-  kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human', 'agent'))
+  kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human', 'agent')),
+  country_code TEXT,
+  region_code TEXT
 );
 CREATE UNIQUE INDEX users_username ON users(lower(username COLLATE "C"));
 CREATE UNIQUE INDEX users_email

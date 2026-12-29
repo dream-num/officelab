@@ -4,7 +4,7 @@ import type { Principal } from "../identity/index.js";
 import { exposureGuard, type ExposureChange } from "./exposure.js";
 
 const session = (kind: "human" | "agent", writeSource: Principal["writeSource"], tokenIssued: boolean, claimed = true): Principal => ({
-  user: { id: "actor", username: "actor", displayName: "Actor", avatarUrl: null, ...(kind === "human" ? { kind } : { kind, claimed }) },
+  user: { id: "actor", username: "actor", displayName: "Actor", avatarUrl: null, countryCode: null, regionCode: null, ...(kind === "human" ? { kind } : { kind, claimed }) },
   writeSource,
   tokenIssued,
 });

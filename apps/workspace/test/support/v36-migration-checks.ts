@@ -3,7 +3,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { SqliteDatabase } from "../../server/src/db/sqlite/connection.js";
+import { CURRENT_SQLITE_PRODUCT_SCHEMA_VERSION, type SqliteDatabase } from "../../server/src/db/sqlite/connection.js";
+import { withoutV38Columns } from "./v38-downgrade.js";
 import { DROP_V37_SQL } from "./v37-downgrade.js";
 
 const METRIC_INDEXES = [
@@ -42,7 +43,7 @@ export function verifyV36Migration(open: (filename: string) => SqliteDatabase): 
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       )
       .all()
-      .map(({ name }) => [name, db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all()]);
+      .map(({ name }) => [name, withoutV38Columns(String(name), db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all())]);
   const version = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()?.user_version;
   const hasIndex = (db: DatabaseSync, name: string) =>
     db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(name) !==
@@ -72,7 +73,7 @@ export function verifyV36Migration(open: (filename: string) => SqliteDatabase): 
       old.close();
       const migrated = open(filename);
       const db = migrated.connection;
-      assert.equal(version(db), 37);
+      assert.equal(version(db), CURRENT_SQLITE_PRODUCT_SCHEMA_VERSION);
       assert.deepEqual(snapshot(db), before);
       assertMetricIndexes(db);
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
@@ -88,7 +89,7 @@ export function verifyV36Migration(open: (filename: string) => SqliteDatabase): 
       backup.close();
       const restarted = open(filename);
       assert.deepEqual(snapshot(restarted.connection), before);
-      assert.equal(version(restarted.connection), 37);
+      assert.equal(version(restarted.connection), CURRENT_SQLITE_PRODUCT_SCHEMA_VERSION);
       assertMetricIndexes(restarted.connection);
       restarted.close();
       assert.equal(backups().length, 1);
@@ -98,7 +99,7 @@ export function verifyV36Migration(open: (filename: string) => SqliteDatabase): 
     broken.exec("CREATE TABLE users_kind_created (id TEXT)");
     const before = snapshot(broken);
     broken.close();
-    assert.throws(() => open(filename), /V36 to V37 migration failed.*rolled back.*backup/);
+    assert.throws(() => open(filename), new RegExp(`V36 to V${CURRENT_SQLITE_PRODUCT_SCHEMA_VERSION} migration failed.*rolled back.*backup`));
     const backup = readdirSync(root).find((name) =>
       name.startsWith("rollback.sqlite.v36-backup-"),
     )!;

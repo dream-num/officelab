@@ -1012,3 +1012,19 @@ Stop every old instance, start one V37 instance, and wait for its backup, migrat
 service. Back up PostgreSQL before the upgrade. Failed migration rolls back; successful restarts do not repeat
 migration or backup. V36 code refuses a V37 database, so a code rollback needs the backup taken before the upgrade:
 stop V37 and restore it, which loses what was written since. Never run V36 and V37 writers on the same SQLite file.
+
+### Account network location in the product database, and product database V38
+
+The account profile now records the network country and first-level region seen when the account is created.
+V37→V38 appends nullable `country_code` (ISO 3166-1 alpha-2) and `region_code` (ISO 3166-2 subdivision)
+columns to `users`; it changes no existing row and copies no data. On PostgreSQL the same step moves
+`workspace_product_schema` from version 17 to 18 and appends the same two columns. The values come from the
+`CloudFront-Viewer-Country` and `CloudFront-Viewer-Country-Region` request headers; the CloudFront origin
+request policy must forward them. Missing, `XX`, or malformed values stay `NULL`, and later sign-ins do not
+overwrite the values captured at creation.
+
+Stop every old instance, start one V38 instance, and wait for its backup, migration and health checks before
+restoring service. Back up PostgreSQL before the upgrade. Failed migration rolls back; successful restarts do not
+repeat migration or backup. V37 code refuses a V38 database, so a code rollback needs the backup taken before the
+upgrade: stop V38 and restore it, which loses what was written since. Never run V37 and V38 writers on the same
+SQLite file.

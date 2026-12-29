@@ -2,7 +2,7 @@ User:
   type: object
   description: The authenticated User, with the kind of principal it is.
   additionalProperties: false
-  required: [id, username, displayName, avatarUrl, kind]
+  required: [id, username, displayName, avatarUrl, kind, countryCode, regionCode]
   properties:
     id:
       type: string
@@ -13,6 +13,12 @@ User:
     avatarUrl:
       type: [string, "null"]
       format: uri
+    countryCode:
+      type: [string, "null"]
+      description: ISO 3166-1 alpha-2 country code captured from the viewer's network location when the account was created; null when unknown.
+    regionCode:
+      type: [string, "null"]
+      description: ISO 3166-2 first-level subdivision code captured with countryCode when the account was created; null when unknown.
     kind:
       type: string
       enum: [human, agent]

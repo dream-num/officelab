@@ -31,7 +31,8 @@ function createFixture(): Fixture {
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
         created_at INTEGER NOT NULL,
-        email TEXT
+        email TEXT,
+        country_code TEXT
       );
       CREATE TABLE password_credentials (
         user_id TEXT PRIMARY KEY,
@@ -84,6 +85,13 @@ function createFixture(): Fixture {
       "later@example.com",
     );
     insertUser.run("signup-agent", "agent", at("2026-01-01T17:00:00.000Z"), null);
+    const setCountry = product.prepare("UPDATE users SET country_code = ? WHERE id = ?");
+    setCountry.run("CN", "signup-email");
+    setCountry.run("US", "signup-github");
+    setCountry.run("US", "signup-google");
+    setCountry.run("CN", "signup-password");
+    setCountry.run("JP", "signup-email-later");
+    setCountry.run("US", "signup-agent");
     const cohort: readonly (readonly [string, string])[] = [
       ["edit-a", "2026-01-02T10:00:00.000Z"],
       ["edit-b", "2026-01-02T20:00:00.000Z"],
@@ -246,6 +254,41 @@ describe("growth metrics", () => {
           total: 7,
           methods,
           buckets: [{ date: "2026-01-01", total: 7, methods }],
+        });
+      });
+    } finally {
+      await store.close();
+      fixture.dispose();
+    }
+  });
+
+  it("reports registrations by account country with unknown in the denominator", async () => {
+    const fixture = createFixture();
+    const store = openSqliteMetricsStore(fixture.filename, fixture.collaborationFilename);
+    try {
+      const app = createMetricsApplication({
+        store,
+        logger: pino({ level: "silent" }),
+        now: () => at("2026-01-20T00:00:00.000Z"),
+      });
+      await withApplication(app, async (origin) => {
+        const response = await fetch(
+          `${origin}/metrics-api/users/registrations-by-country?from=2026-01-01&to=2026-01-01`,
+        );
+        expect(response.status).toBe(200);
+        const countries = {
+          CN: { count: 2, share: 2 / 7 },
+          JP: { count: 1, share: 1 / 7 },
+          US: { count: 2, share: 2 / 7 },
+          unknown: { count: 2, share: 2 / 7 },
+        };
+        expect(await response.json()).toEqual({
+          metric: "users.registrations-by-country",
+          from: "2026-01-01T00:00:00.000Z",
+          to: "2026-01-02T00:00:00.000Z",
+          timezone: "UTC",
+          summary: { total: 7, countries },
+          buckets: [{ date: "2026-01-01", total: 7, countries }],
         });
       });
     } finally {

@@ -69,6 +69,7 @@ const SIGNUP_RECORDS_SQL = `
     users.id AS userId,
     users.created_at AS registeredAt,
     users.email AS email,
+    users.country_code AS countryCode,
     EXISTS (
       SELECT 1
       FROM password_credentials
@@ -186,6 +187,7 @@ export function openSqliteMetricsStore(
             readonly userId: string;
             readonly registeredAt: number | bigint;
             readonly email: string | null;
+            readonly countryCode: string | null;
             readonly passwordAtCreation: number | bigint;
             readonly creationProvider: string | null;
           }[];
@@ -197,6 +199,7 @@ export function openSqliteMetricsStore(
               creationProvider: row.creationProvider,
               email: row.email,
             }),
+            countryCode: row.countryCode,
           }));
         },
         async editEvents(range: TimeRange): Promise<readonly EditEvent[]> {

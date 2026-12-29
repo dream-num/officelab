@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { withoutV38Columns } from "./v38-downgrade.js";
 import { CURRENT_SQLITE_PRODUCT_SCHEMA_VERSION, type SqliteDatabase } from "../../server/src/db/sqlite/connection.js";
 import { DROP_V35_SQL } from "./v35-downgrade.js";
 
@@ -28,7 +29,7 @@ export function verifyV34Migration(open: (filename: string) => SqliteDatabase): 
     return db;
   };
   const snapshot = (db: DatabaseSync) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('source_rate_events', 'sign_in_codes') ORDER BY name").all()
-    .map(({ name }) => [name, db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all()]);
+    .map(({ name }) => [name, withoutV38Columns(String(name), db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all())]);
   const version = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()?.user_version;
   const hasEvents = (db: DatabaseSync) => db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'source_rate_events'").get() !== undefined;
   try {

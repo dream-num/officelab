@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { PoolClient } from "pg";
 import { identifier, importTable } from "./rows.js";
 
-// Product V37 → PostgreSQL V17. Keep foreign keys and domain triggers enabled during import.
+// Product V38 → PostgreSQL V18. Keep foreign keys and domain triggers enabled during import.
 const tables = [
   "users",
   "password_credentials",

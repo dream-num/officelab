@@ -164,6 +164,8 @@ for (const { name, open } of backends) {
           username: "gina",
           displayName: "Gina",
           avatarUrl: null,
+          countryCode: null,
+          regionCode: null,
         },
         providerSubject: "gina-google",
         providerUsername: "gina-google",

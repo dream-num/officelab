@@ -30,9 +30,9 @@ describe.skipIf(!url)("PostgreSQL startup", () => {
     const reopened = await openProductDatabase(config);
     try { expect(await reopened.repositories.identity.usernameExists("KEPT")).toBe(true); }
     finally { await reopened.close(); }
-    await schema.pool.query("UPDATE workspace_product_schema SET version=18");
+    await schema.pool.query("UPDATE workspace_product_schema SET version=19");
     await expect(openProductDatabase(config)).rejects.toThrow(/Unsupported/);
-    await schema.pool.query("UPDATE workspace_product_schema SET version=17");
+    await schema.pool.query("UPDATE workspace_product_schema SET version=18");
     await schema.pool.query("DROP INDEX users_username");
     await expect(openProductDatabase(config)).rejects.toThrow(/modified/);
     expect((await schema.pool.query("SELECT username FROM users")).rows).toEqual([{ username: "kept" }]);
@@ -110,7 +110,7 @@ describe.skipIf(!url)("PostgreSQL startup", () => {
 
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     await downgrade(schema, 2);
     await schema.pool.query("INSERT INTO users (id, username, display_name, created_at, updated_at) VALUES ('u', 'owner', 'Owner', 1, 1)");
     const before = await users();
@@ -351,7 +351,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
     });
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     await downgrade(schema, 7);
     if (seeded) {
       await schema.pool.query(`
@@ -724,7 +724,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
     });
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     await downgrade(schema, 15);
     if (seeded) {
       await schema.pool.query(`INSERT INTO users (id, username, display_name, created_at, updated_at) VALUES ('u', 'owner', 'Owner', 1, 2);
@@ -762,7 +762,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
     )).rows;
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     expect(await metricIndexes()).toEqual([
       { indexname: "operations_kind_state_created" },
       { indexname: "resources_created" },

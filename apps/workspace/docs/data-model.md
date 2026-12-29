@@ -27,7 +27,7 @@ History 只保存 `collaboration_history_records` 分段索引，从 Core 权威
 旧逐 revision 索引或启动 backfill。History 读取遵循 Unit 打开权限，恢复仍遵循内容编辑权限；
 Worktree 和 Merge Preview 不读取或写入 Trunk History。
 
-SQLite 启动入口先将产品数据库准备到 V37，再在构造 Service/Adapter 前集中调用已发布 SDK 的
+SQLite 启动入口先将产品数据库准备到 V38，再在构造 Service/Adapter 前集中调用已发布 SDK 的
 Core V1→V4、Worktree V1→V4、History V1→V2 与 Comment V1→V2 迁移。部署先停止全部写入者；启动时对协同
 文件读取组件版本；仅需迁移时取得排他锁并一直持有到替换完成，其他进程仍打开 WAL 文件或持有锁时在备份前失败。迁移前检查源库完整性和外键，随后生成
 一致性备份。在暂存副本上依次调用 SDK 的 Core、Worktree、History、Comment 迁移入口，各入口按组件现有版本执行所需步骤。History 在 Core/Worktree 之后迁移，以便前两个组件读取旧创建记录。
@@ -35,7 +35,7 @@ Core V1→V4、Worktree V1→V4、History V1→V2 与 Comment V1→V2 迁移。�
 不发布副本，原文件和备份保留，启动失败。当前版本只读取组件版本，不重复执行完整性与外键全库扫描、迁移或备份。Unit 创建者与创建时间依次
 取自 History V1 revision 1、产品 Trunk Node（`univer_resources` → `nodes`）或 Worktree 新建
 Unit 的 `worktree_node_intents`；都缺失时才使用 SDK 的 `anonymous`/迁移时刻回退值，不能将其
-当作原始事实。changeset 时间沿用 SDK 默认规则。产品数据库为 V37，Blob/Asset 字节与产品恢复状态不参与协同 Schema 改写。
+当作原始事实。changeset 时间沿用 SDK 默认规则。产品数据库为 V38，Blob/Asset 字节与产品恢复状态不参与协同 Schema 改写。
 回退必须停新实例并恢复配套升级前备份；不得让新旧 SDK 同时写同一文件。
 
 迁移阶段同步输出 `workspace.startup` 诊断日志（耗时与内存字节数），不记录数据内容，也不新增持久化状态或改变 Schema。阶段完成只表示该步骤返回；整体迁移成功仍以准备函数成功返回为准。
@@ -97,6 +97,12 @@ User、`users.email`、Personal Space 与 Session 在同一事务中创建。已
 
 `kind`（V21，`'human' | 'agent'`，非空，默认 `'human'`）区分人和 agent。它与
 `login_sessions.write_source = 'agent'` 无关：后者标记凭据签发的 Session，人的个人访问令牌也会产生。
+
+`country_code` 与 `region_code`（V38，均可空）记录账号创建时的网络位置：`country_code` 是
+ISO 3166-1 alpha-2 国家代码，`region_code` 是同一国家的一级行政区代码（ISO 3166-2 的分区部分，
+最多 3 个字母数字）。值来自 CloudFront 的 `CloudFront-Viewer-Country` 与
+`CloudFront-Viewer-Country-Region` 请求头，只在建号时写入；入口未转发或值无效时保持 `NULL`。
+已存在的账号不回填，后续登录不覆盖。`users` 的读取与 Session/Profile JSON 会带出这两个字段。
 
 `display_name` 对所有打开该 User 共享文件的人可见，人和 agent 的每一次写入都经过同一条显示名规则（`server/src/modules/identity/display-name.ts`），规则在任何匹配之前先限定输入长度。控制字符、行与段分隔符、U+2800 和 U+1D159 变为空格；双向控制、韩文填充符等默认可忽略码位、前置连接符号（如 U+0600 阿拉伯数字符号）以外的格式字符、未配对代理项与 U+FFFD 被删除。两个字符之间的零宽连接符与零宽非连接符、紧跟 virama 的零宽连接符、紧跟字符的变体选择符和 RGI 地区旗帜（英格兰、苏格兰、威尔士）的标签字符保留，其它标签字符被删除，因此 emoji、波斯文和印度系文字的名字逐字节不变。连续空白合并为一个空格并去除首尾空白。长度按 Unicode 码位计算。用户亲自输入的名字（密码注册、修改资料）超过 100 个码位、没有可见字符（只有空白、组合附加符、U+FFFC 或私用区字符）或含邮箱地址时返回 400，由本人改正，而不是被悄悄改成别的名字。邮箱地址指 `local@domain.tld`，也包括 `@` 之后或两侧带空格、连续的 `@`、以 U+FF20 或 U+FE6B 代替 `@`、以 U+2024、U+3002、U+FE52、U+FF0E 或 U+FF61 代替点、`mailto:` 前缀和不可见的本地部分（只在 `@` 之前带空格的 `Team @acme.io` 是 handle）；`alice [at] example.com`、`alice(at)example.com` 与 `alice@example` 不在识别范围内。来自 GitHub、Google、Discord、Discord Bot、邮箱登录、agent 标签和 OAuth 客户端名的派生名字没有人当场改正，因此不拒绝：邮箱地址只保留本地部分，超长时按完整字素截断，没有可见字符时依次回退为同样经过规则的 Provider 用户名、`Workspace User` 或 `agent`。Google 未提供姓名时取邮箱本地部分。
 
@@ -900,11 +906,11 @@ Rename 只更新 `nodes.name`。Move 只更新 `nodes.parent_id`；目标必须�
 临时迁移入口位于 `server/src/db/sqlite/migrations/`，V0 读取器隔离在 `legacy-v0/`，业务模块不导入
 它们。应用打开磁盘数据库时：
 
-1. 不存在或空文件：创建 V37，不备份；
-2. 完整 V37：校验指纹后正常启动，不重复备份；
-3. 完整 V36/V35/V34/V33/V32/V31/V30/V29/V28/V27/V26/V25/V24/V23/V22/V21/V20/V19/V18/V17/V16/V15/V14/V13/V12/V11/V10/V9/V8/V7/V6/V5：先生成一致性备份，再迁移到 V37；V6 保留已有公开读取策略，V5 的旧 Space 默认关闭公开读取；
-4. 完整 V4/V3/V2/V1：备份后逐版本迁移到 V37；
-5. 完整 V0：先生成一致性备份，再直接迁移到 V37；
+1. 不存在或空文件：创建 V38，不备份；
+2. 完整 V38：校验指纹后正常启动，不重复备份；
+3. 完整 V37/V36/V35/V34/V33/V32/V31/V30/V29/V28/V27/V26/V25/V24/V23/V22/V21/V20/V19/V18/V17/V16/V15/V14/V13/V12/V11/V10/V9/V8/V7/V6/V5：先生成一致性备份，再迁移到 V38；V6 保留已有公开读取策略，V5 的旧 Space 默认关闭公开读取；
+4. 完整 V4/V3/V2/V1：备份后逐版本迁移到 V38；
+5. 完整 V0：先生成一致性备份，再直接迁移到 V38；
 6. 未知版本、部分 Schema、完整性错误或不一致业务状态：拒绝启动。
 
 迁移器还识别合并前 Discord 开发分支产生的 V4 变体：若 Asset Upload 仍含
@@ -1366,3 +1372,22 @@ PostgreSQL 产品 schema 对应从版本 16 升级到版本 17，新增同样的
 Workspace 打开协同库时还会幂等确保 `collaboration_history_records_created_at` 和
 `collaboration_worktree_changesets_created_at` 两个索引存在，指标 API 用它按时间读取编辑记录。
 这两个索引不改变 SDK 的表结构或组件版本，SDK 迁移重建表后会在下一次启动时重新创建。
+
+## 账号网络位置（V38）
+
+V37 → V38 给 `users` 末尾追加两个可空列：
+
+| 列 | 含义 |
+| --- | --- |
+| `country_code` | ISO 3166-1 alpha-2 国家代码 |
+| `region_code` | ISO 3166-2 一级行政区代码（不带国家前缀，最多 3 个字母数字） |
+
+迁移只追加列，不复制或改写任何行；已有账号两列均为 `NULL`。PostgreSQL 产品 schema 对应从版本 17
+升级到版本 18，追加同样的两列。CloudFront 需要在 Origin Request Policy 中转发
+`CloudFront-Viewer-Country` 与 `CloudFront-Viewer-Country-Region`；缺失、`XX` 或格式无效时保持
+`NULL`，不按其他规则猜测。国家/地区只在建号时写入，后续登录不覆盖。登录或注册时读取这两个头的
+代码在 `server/src/modules/identity/viewer-location.ts`。
+
+SQLite 沿用一致性备份、版本化迁移、指纹、外键和完整性校验，失败事务回滚至 V37，备份保留，启动失败。
+升级前停旧实例，启动单个 V38 实例完成迁移后再恢复服务；重启不重复迁移或备份。V37 的代码拒绝打开
+V38 数据库，回退必须先停 V38 并恢复升级前备份。

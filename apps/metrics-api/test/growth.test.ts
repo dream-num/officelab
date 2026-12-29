@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildEditUsersResult,
   buildFirstEditResult,
+  buildRegistrationCountriesResult,
   buildRepeatEditResult,
   buildSignupMethodsResult,
   classifySignupMethod,
@@ -57,21 +58,21 @@ describe("buildSignupMethodsResult", () => {
         to: Date.parse("2026-01-03T00:00:00.000Z"),
       },
       [
-        { userId: "email", registeredAt: Date.parse("2026-01-01T10:00:00.000Z"), method: "email" },
+        { userId: "email", registeredAt: Date.parse("2026-01-01T10:00:00.000Z"), method: "email", countryCode: null },
         {
           userId: "github",
           registeredAt: Date.parse("2026-01-01T11:00:00.000Z"),
-          method: "github",
+          method: "github", countryCode: null,
         },
         {
           userId: "google",
           registeredAt: Date.parse("2026-01-02T10:00:00.000Z"),
-          method: "google",
+          method: "google", countryCode: null,
         },
         {
           userId: "outside",
           registeredAt: Date.parse("2026-01-03T00:00:00.000Z"),
-          method: "email",
+          method: "email", countryCode: null,
         },
       ],
     );
@@ -143,6 +144,69 @@ describe("buildSignupMethodsResult", () => {
             discord: { count: 0, share: null },
             unknown: { count: 0, share: null },
           },
+        },
+      ],
+    });
+  });
+});
+
+describe("buildRegistrationCountriesResult", () => {
+  it("groups accounts by country and lists unknown in the denominator", () => {
+    const result = buildRegistrationCountriesResult(
+      {
+        from: Date.parse("2026-01-01T00:00:00.000Z"),
+        to: Date.parse("2026-01-03T00:00:00.000Z"),
+      },
+      [
+        { userId: "a", registeredAt: Date.parse("2026-01-01T10:00:00.000Z"), method: "email", countryCode: "CN" },
+        { userId: "b", registeredAt: Date.parse("2026-01-01T11:00:00.000Z"), method: "github", countryCode: "US" },
+        { userId: "c", registeredAt: Date.parse("2026-01-02T10:00:00.000Z"), method: "google", countryCode: null },
+        { userId: "d", registeredAt: Date.parse("2026-01-03T00:00:00.000Z"), method: "email", countryCode: "CN" },
+      ],
+    );
+    expect(result.total).toBe(3);
+    expect(result.countries).toEqual({
+      CN: { count: 1, share: 1 / 3 },
+      US: { count: 1, share: 1 / 3 },
+      unknown: { count: 1, share: 1 / 3 },
+    });
+    expect(result.buckets).toEqual([
+      {
+        date: "2026-01-01",
+        total: 2,
+        countries: {
+          CN: { count: 1, share: 0.5 },
+          US: { count: 1, share: 0.5 },
+          unknown: { count: 0, share: 0 },
+        },
+      },
+      {
+        date: "2026-01-02",
+        total: 1,
+        countries: {
+          unknown: { count: 1, share: 1 },
+        },
+      },
+    ]);
+  });
+
+  it("returns null shares for an empty day", () => {
+    expect(
+      buildRegistrationCountriesResult(
+        {
+          from: Date.parse("2026-01-03T00:00:00.000Z"),
+          to: Date.parse("2026-01-04T00:00:00.000Z"),
+        },
+        [],
+      ),
+    ).toEqual({
+      total: 0,
+      countries: { unknown: { count: 0, share: null } },
+      buckets: [
+        {
+          date: "2026-01-03",
+          total: 0,
+          countries: { unknown: { count: 0, share: null } },
         },
       ],
     });

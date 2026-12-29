@@ -24,7 +24,7 @@ export async function productSchemaFingerprint(client: PoolClient): Promise<stri
 }
 
 // UPGRADES[n - 1] takes schema version n to n + 1 and must leave the structure schema.sql creates.
-const UPGRADES: readonly ((client: PoolClient) => Promise<void>)[] = [repairDisplayNames, createExecutorAccess, addCopySource, repairDisplayNames, addDraftSourceWorktree, addDraftRevisions, addForks, addProposals, addIssueLink, addIssueVerdicts, addWorktreeChecks, addLanding, addRevertOperation, addSourceRateEvents, addSignInCodes, addMetricsIndexes];
+const UPGRADES: readonly ((client: PoolClient) => Promise<void>)[] = [repairDisplayNames, createExecutorAccess, addCopySource, repairDisplayNames, addDraftSourceWorktree, addDraftRevisions, addForks, addProposals, addIssueLink, addIssueVerdicts, addWorktreeChecks, addLanding, addRevertOperation, addSourceRateEvents, addSignInCodes, addMetricsIndexes, addUserLocation];
 const VERSION = UPGRADES.length + 1;
 
 // Scope, failure semantics and exit condition: see planDisplayNameRepair in db/display-name-repair.ts.
@@ -209,6 +209,11 @@ CREATE INDEX worktree_node_intents_created
   ON worktree_node_intents(created_at);
 CREATE INDEX operations_kind_state_created
   ON operations(kind, state, created_at);`);
+}
+
+async function addUserLocation(client: PoolClient): Promise<void> {
+  await client.query(`ALTER TABLE users ADD COLUMN country_code TEXT;
+ALTER TABLE users ADD COLUMN region_code TEXT;`);
 }
 
 export async function initializePostgresSchema(pool: Pool): Promise<void> {

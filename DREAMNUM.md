@@ -226,7 +226,11 @@ Pro SDK dependencies, and artifact delivery retain their separately defined poli
   the code and never the code, the User it acts for, its expiry, and for an OAuth code the authorization request,
   which names the consenting person when the code acts for an agent that person owns; a request that creates an agent, for a guest from the connect page's trial or for a new agent the consenting person owns, includes the
   source IP its creation limit counts. An expired row stays until a later code of the same kind deletes it.
-- Login sessions, password hashes, verified Email addresses, Email verification-code hashes, stable GitHub and Discord user identifiers, ACLs (including Unit content edit protection collaborators and policies), personal access token and OAuth grant hashes, sharing state, agent records, abuse reports, per-source rate limit events, sign-in code hashes, and user-authored
+- Product V38 (PostgreSQL product schema version 18) appends nullable `country_code` and `region_code` to
+  `users` through a backed-up V37 → V38 startup migration that backfills nothing. The columns hold the country
+  (ISO 3166-1 alpha-2) and first-level region (ISO 3166-2 subdivision) from the CloudFront Viewer Location headers
+  at account creation; missing or malformed values stay `NULL`, and later sign-ins do not overwrite them.
+- Login sessions, password hashes, verified Email addresses, Email verification-code hashes, stable GitHub and Discord user identifiers, account country/region, ACLs (including Unit content edit protection collaborators and policies), personal access token and OAuth grant hashes, sharing state, agent records, abuse reports, per-source rate limit events, sign-in code hashes, and user-authored
   content are protected application data. Access tokens from external OAuth identity providers are used only during
   sign-in and account linking and are not persisted.
 - The Browser Agents module keeps agent session records and model request records, which include document content returned by tools, and
