@@ -123,27 +123,21 @@ export function buildServerInstructions(
     "When a tool named in a Skill is not in this connection's tool list, that step is not available here; tell the user instead of guessing. Admin tools missing from that list appear only when the connection URL selects ?toolsets=admin (alone or with other toolsets) or ?toolsets=all.",
     `Creating tools take an idempotency_key. ${IDEMPOTENCY_KEY_DESCRIPTION} When a result is too large, repeat the call with the cursor it returned, or narrow the request.`,
   ];
-  const available = new Set(
-    tools.filter((tool) => toolAvailable(tool, operations)).map((tool) => tool.name),
-  );
-  const capabilities = [
-    { tools: ["print_pdf"], label: "PDF" },
-    { tools: ["compile_markdown", "export_markdown"], label: "Markdown" },
-    { tools: ["compile_svg"], label: "SVG" },
-    { tools: ["blob_upload", "blob_download", "blob_get", "blob_replace"], label: "Blob" },
-  ].filter((capability) => capability.tools.some((name) => available.has(name) && !has(name)));
-  const unlisted = capabilities.filter(({ tools }) => !tools.some(has)).map(({ label }) => label);
-  // An agent's core lists blob_upload alone, so name the Blob tools it still lacks instead of all Blob work.
-  const partly = capabilities
-    .filter(({ tools }) => tools.some(has))
-    .flatMap(({ tools }) => tools.filter((name) => available.has(name) && !has(name)));
-  const missing = [
-    ...(unlisted.length ? [`${unlisted.join(", ")} work`] : []),
-    ...(partly.length ? [`the tools ${partly.join(", ")}`] : []),
-  ];
-  if (missing.length)
-    instructions.push(
-      `${missing.join(", and ")} ${partly.length ? "need" : "needs"} ?toolsets=files (alone or with other toolsets), or ?toolsets=all.`,
-    );
+  const unloaded = (["core", "files", "admin"] as const).flatMap((toolset) => {
+    const missing = tools.filter((tool) => {
+      const listedIn = (principal === "human" ? undefined : tool.agentToolsets) ?? [tool.toolset];
+      return (
+        (tool.principals?.includes(principal) ?? true) &&
+        listedIn.includes(toolset) &&
+        toolAvailable(tool, operations) &&
+        !has(tool.name)
+      );
+    });
+    if (!missing.length) return [];
+    return [
+      `${toolset} is not loaded: ${missing.map((tool) => tool.name).join(", ")}; add ?toolsets=${toolset} (alone or with other toolsets) or ?toolsets=all.`,
+    ];
+  });
+  if (unloaded.length) instructions.push(unloaded.join(" "));
   return instructions.join("\n\n");
 }
