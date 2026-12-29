@@ -300,18 +300,23 @@ describe("capabilities through MCP tools/list and initialize", () => {
             selectedNames(combination).filter((name) => !hidden.includes(name)),
           );
           const instructions = client.getInstructions()!;
+          const listed = instructions.replace(
+            /\n\n(?:(?:core|files|admin) is not loaded: [\s\S]*)$/u,
+            "",
+          );
           for (const name of allNames.filter((name) => !names.includes(name))) {
-            expect(instructions).not.toMatch(new RegExp(name === "read" ? "\\b(?:call|tool) read\\b" : `\\b${name}\\b`));
+            expect(listed).not.toMatch(new RegExp(name === "read" ? "\\b(?:call|tool) read\\b" : `\\b${name}\\b`));
           }
           if (combination === "core,admin") {
+            expect(instructions).toContain("files is not loaded:");
             expect(instructions).toContain("?toolsets=files");
-            if (deployment === "full")
-              expect(instructions).toContain("PDF, Markdown, SVG, Blob");
+            if (deployment === "full") expect(instructions).toContain("print_pdf");
             if (deployment === "no-renderer") {
-              expect(instructions).not.toContain("PDF");
-              expect(instructions).toContain("Markdown, SVG, Blob");
+              expect(instructions).not.toContain("print_pdf");
+              expect(instructions).toContain("compile_markdown");
             }
           }
+          if (combination === "all") expect(instructions).not.toContain("is not loaded:");
         }
       }
     },

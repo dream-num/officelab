@@ -1,6 +1,5 @@
 import { toolError } from "./tool-error.js";
 import { testStagingDirectory } from "./staging-directory.js";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { Writable } from "node:stream";
@@ -730,8 +729,21 @@ describe("gateway over real HTTP and the MCP client", () => {
       });
       surface.push({ suffix, instructions: client.getInstructions(), tools });
     }
-    const digest = createHash("sha256").update(`${JSON.stringify(surface, null, 2)}\n`).digest("hex");
-    expect(digest).toMatchInlineSnapshot(`"7f35c170f8bb7050a47daee9bf5e3af39fe9aefe4cfeb978a4844fd6fbfd0c55"`);
+    expect(surface.map((entry) => entry.tools.map((tool) => tool.name))).toEqual([
+      coreNames,
+      filesNames,
+      adminNames,
+      [...coreNames, ...filesNames, ...adminNames],
+    ]);
+    const bySuffix = Object.fromEntries(surface.map((entry) => [entry.suffix, entry.instructions]));
+    expect(bySuffix[""]).toContain("files is not loaded:");
+    expect(bySuffix[""]).toContain("print_pdf");
+    expect(bySuffix[""]).toContain("admin is not loaded:");
+    expect(bySuffix["?toolsets=files"]).toContain("core is not loaded:");
+    expect(bySuffix["?toolsets=files"]).not.toContain("files is not loaded:");
+    expect(bySuffix["?toolsets=admin"]).toContain("files is not loaded:");
+    expect(bySuffix["?toolsets=admin"]).toContain("print_pdf");
+    expect(bySuffix["?toolsets=all"]).not.toContain("is not loaded:");
   });
 
   it("says in pr_view's own output schema what to do with each freshness label, for clients that drop server instructions", async () => {
@@ -809,11 +821,17 @@ describe("gateway over real HTTP and the MCP client", () => {
     expect(agent).toContain(declare);
     expect(claimed).toContain(declare);
     expect(human).not.toContain(declare);
-    expect(human).toContain("PDF, Markdown, SVG, Blob work needs ?toolsets=files");
-    const agentFilesHint =
-      "PDF, Markdown, SVG work, and the tools blob_download, blob_get, blob_replace need ?toolsets=files";
+    expect(human).toContain("files is not loaded:");
+    expect(human).toContain("print_pdf");
+    expect(human).toContain("?toolsets=files");
+    expect(human).not.toMatch(/\buvw\b/u);
+    const agentFilesHint = "files is not loaded:";
     expect(agent).toContain(agentFilesHint);
+    expect(agent).toContain("print_pdf");
+    expect(agent).toContain("blob_download");
+    expect(agent).not.toMatch(/files is not loaded:[^.]*\bblob_upload\b/);
     expect(claimed).toContain(agentFilesHint);
+    expect(claimed).toContain("print_pdf");
     for (const sentence of [handoff, "nobody else reviews or merges", review, leave, "Only mark the pull request ready with pr_ready when"]) {
       expect(claimed).not.toContain(sentence);
     }

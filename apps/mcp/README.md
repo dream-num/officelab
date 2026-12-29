@@ -37,8 +37,8 @@ The gateway discovers executor capabilities at startup
 and every minute, retaining each replica's last known response on refresh failure. Until discovery
 succeeds no executor operations are available. Protocol-incompatible replicas are excluded from routing;
 visible tools use the intersection of compatible replicas' operations, in registry order.
-Instructions follow each connection's visible tools and direct callers to `?toolsets=files` for available
-file capabilities missing from their list. With `space_node`, `blob_upload` and `repo_edit` listed, they say how to declare
+Instructions follow each connection's visible tools and list each toolset the connection did not load,
+with the available tool names and the `toolsets` value that enables it. With `space_node`, `blob_upload` and `repo_edit` listed, they say how to declare
 checks in `.agents/checks.md` of a repository the caller owns and turn on `landing` `checks`.
 The granted scopes choose the merge workflow. A connection that has `worktree:merge` and `pr_merge` in its list is told
 to mark the verified pull request ready, merge it, and give the user the pull request link. An unclaimed agent that
