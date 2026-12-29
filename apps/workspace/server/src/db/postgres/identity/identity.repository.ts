@@ -50,6 +50,7 @@ export class PostgresIdentityRepository implements IdentityRepository {
     const rows = await this._database
       .prepare(
         `SELECT users.id, users.username, users.display_name, users.avatar_url,
+           users.country_code, users.region_code,
            spaces.id AS space_id, agents.owner_user_id, agents.origin_label, agents.last_active_at,
            agents.banned_at IS NOT NULL AS banned,
            (SELECT COUNT(*) FROM nodes JOIN resources ON resources.node_id = nodes.id
@@ -119,8 +120,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
       await database
         .prepare(
           `INSERT INTO users
-            (id, username, display_name, avatar_url, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?)`
+            (id, username, display_name, avatar_url, created_at, updated_at, country_code, region_code)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           input.user.id,
@@ -128,7 +129,9 @@ export class PostgresIdentityRepository implements IdentityRepository {
           input.user.displayName,
           input.user.avatarUrl,
           input.createdAt,
-          input.createdAt
+          input.createdAt,
+          input.user.countryCode,
+          input.user.regionCode
         );
       await database
         .prepare(
@@ -173,8 +176,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
       await database
         .prepare(
           `INSERT INTO users
-            (id, username, display_name, avatar_url, created_at, updated_at, email)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+            (id, username, display_name, avatar_url, created_at, updated_at, email, country_code, region_code)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           input.user.id,
@@ -183,7 +186,9 @@ export class PostgresIdentityRepository implements IdentityRepository {
           input.user.avatarUrl,
           input.createdAt,
           input.createdAt,
-          input.email ?? null
+          input.email ?? null,
+          input.user.countryCode,
+          input.user.regionCode
         );
       await database
         .prepare(
@@ -224,8 +229,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
       await database
         .prepare(
           `INSERT INTO users
-            (id, username, display_name, avatar_url, created_at, updated_at, email)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+            (id, username, display_name, avatar_url, created_at, updated_at, email, country_code, region_code)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           input.user.id,
@@ -234,7 +239,9 @@ export class PostgresIdentityRepository implements IdentityRepository {
           input.user.avatarUrl,
           input.createdAt,
           input.createdAt,
-          input.email
+          input.email,
+          input.user.countryCode,
+          input.user.regionCode
         );
       await database
         .prepare(
@@ -265,8 +272,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
       await database
         .prepare(
           `INSERT INTO users
-            (id, username, display_name, avatar_url, created_at, updated_at, kind)
-           VALUES (?, ?, ?, ?, ?, ?, 'agent')`
+            (id, username, display_name, avatar_url, created_at, updated_at, kind, country_code, region_code)
+           VALUES (?, ?, ?, ?, ?, ?, 'agent', ?, ?)`
         )
         .run(
           input.user.id,
@@ -274,7 +281,9 @@ export class PostgresIdentityRepository implements IdentityRepository {
           input.user.displayName,
           input.user.avatarUrl,
           input.createdAt,
-          input.createdAt
+          input.createdAt,
+          input.user.countryCode,
+          input.user.regionCode
         );
       await database
         .prepare(
@@ -319,6 +328,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
            users.username,
            users.display_name,
            users.avatar_url,
+           users.country_code,
+           users.region_code,
            external_identities.provider_username
          FROM external_identities
          JOIN users ON users.id = external_identities.user_id
@@ -468,7 +479,7 @@ export class PostgresIdentityRepository implements IdentityRepository {
   async findUser(userId: string): Promise<User | null> {
     const row = await this._database
       .prepare(
-        `SELECT id, username, display_name, avatar_url
+        `SELECT id, username, display_name, avatar_url, country_code, region_code
          FROM users WHERE id = ?`
       )
       .get(userId) as UserRow | undefined;
@@ -501,7 +512,7 @@ export class PostgresIdentityRepository implements IdentityRepository {
       const placeholders = batch.map(() => "?").join(", ");
       const rows = await this._database
         .prepare(
-          `SELECT id, username, display_name, avatar_url
+          `SELECT id, username, display_name, avatar_url, country_code, region_code
            FROM users WHERE id IN (${placeholders})`
         )
         .all(...batch) as unknown as readonly UserRow[];
@@ -524,6 +535,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
            users.username,
            users.display_name,
            users.avatar_url,
+           users.country_code,
+           users.region_code,
            password_credentials.password_hash
          FROM users
          JOIN password_credentials
@@ -547,6 +560,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
            users.username,
            users.display_name,
            users.avatar_url,
+           users.country_code,
+           users.region_code,
            password_credentials.password_hash
          FROM users
          JOIN password_credentials
@@ -609,6 +624,8 @@ export class PostgresIdentityRepository implements IdentityRepository {
            users.username,
            users.display_name,
            users.avatar_url,
+           users.country_code,
+           users.region_code,
            ${principalColumns}
          FROM login_sessions
          JOIN users ON users.id = login_sessions.user_id
@@ -658,7 +675,7 @@ export class PostgresIdentityRepository implements IdentityRepository {
   async findUserByEmail(email: string): Promise<User | null> {
     const row = await this._database
       .prepare(
-        `SELECT id, username, display_name, avatar_url
+        `SELECT id, username, display_name, avatar_url, country_code, region_code
          FROM users
          WHERE lower(email COLLATE "C") = lower(?::text COLLATE "C")`
       )
@@ -864,7 +881,7 @@ export class PostgresIdentityRepository implements IdentityRepository {
       }
     }
     const row = await this._database.prepare(`
-      UPDATE users SET ${fields.join(", ")} WHERE id = ? RETURNING id, username, display_name, avatar_url
+      UPDATE users SET ${fields.join(", ")} WHERE id = ? RETURNING id, username, display_name, avatar_url, country_code, region_code
     `).get(...values, userId) as UserRow | undefined;
     if (!row) throw new Error("Authenticated user is missing.");
     return toUser(row);
@@ -895,6 +912,8 @@ interface UserRow {
   readonly username: string;
   readonly display_name: string;
   readonly avatar_url: string | null;
+  readonly country_code: string | null;
+  readonly region_code: string | null;
 }
 
 interface CredentialRow extends UserRow {
@@ -937,7 +956,7 @@ export async function findPrincipal(
 ): Promise<StoredPrincipal | null> {
   const row = await db
     .prepare(
-      `SELECT users.id, users.username, users.display_name, users.avatar_url, ${principalColumns}
+      `SELECT users.id, users.username, users.display_name, users.avatar_url, users.country_code, users.region_code, ${principalColumns}
        FROM users ${agentJoin}
        WHERE users.id = ?`
     )
@@ -1012,6 +1031,8 @@ function toUser(row: UserRow): User {
     username: row.username,
     displayName: row.display_name,
     avatarUrl: row.avatar_url,
+    countryCode: row.country_code,
+    regionCode: row.region_code,
   };
 }
 

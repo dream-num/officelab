@@ -67,6 +67,7 @@ const SIGNUP_RECORDS_SQL = `
     users.id AS user_id,
     users.created_at,
     users.email,
+    users.country_code,
     EXISTS (
       SELECT 1
       FROM password_credentials
@@ -163,6 +164,7 @@ export function openPostgresMetricsStore(
         readonly user_id: string;
         readonly created_at: string | number;
         readonly email: string | null;
+        readonly country_code: string | null;
         readonly password_at_creation: boolean;
         readonly creation_provider: string | null;
       }>(SIGNUP_RECORDS_SQL, [range.from, range.to]);
@@ -174,6 +176,7 @@ export function openPostgresMetricsStore(
           creationProvider: row.creation_provider,
           email: row.email,
         }),
+        countryCode: row.country_code,
       }));
     },
     async editEvents(range: TimeRange): Promise<readonly EditEvent[]> {

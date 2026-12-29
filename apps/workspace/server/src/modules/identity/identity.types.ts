@@ -11,6 +11,14 @@ export interface User {
   readonly username: string;
   readonly displayName: string;
   readonly avatarUrl: string | null;
+  readonly countryCode: string | null;
+  readonly regionCode: string | null;
+}
+
+/** The viewer's network location, derived from trusted entry headers at account creation. */
+export interface ViewerLocation {
+  readonly countryCode: string | null;
+  readonly regionCode: string | null;
 }
 
 /** What kind of principal a User is. Only an agent can be claimed by a human. */
@@ -143,6 +151,8 @@ export interface PasswordRegistration {
   readonly password: unknown;
   /** Only sign-up attribution reads it; it is never stored. */
   readonly returnTo?: string | undefined;
+  /** Only account creation reads it; it is never stored. */
+  readonly location?: ViewerLocation | undefined;
 }
 
 export interface PasswordLogin {
@@ -159,6 +169,8 @@ export interface EmailLogin {
   readonly code: unknown;
   /** Only sign-up attribution reads it; it is never stored. */
   readonly returnTo?: string | undefined;
+  /** Only account creation reads it; it is never stored. */
+  readonly location?: ViewerLocation | undefined;
 }
 
 export interface IssuedEmailLoginCode {

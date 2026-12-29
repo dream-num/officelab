@@ -12,7 +12,7 @@ const request: McpAuthorizationRequestView = {
 const person = { displayName: "Alice", username: "alice" };
 
 function agent(id: string, originLabel: string): StoredAgent {
-  return { user: { id, username: `${id}-name`, displayName: `${id} display`, avatarUrl: null }, spaceId: `${id}-space`, ownerUserId: "alice-id", originLabel, lastActiveAt: 0, banned: false, files: 0 };
+  return { user: { id, username: `${id}-name`, displayName: `${id} display`, avatarUrl: null, countryCode: null, regionCode: null }, spaceId: `${id}-space`, ownerUserId: "alice-id", originLabel, lastActiveAt: 0, banned: false, files: 0 };
 }
 
 function page(owned: readonly StoredAgent[], newAgentRefusal: string | null = null, scopes = request.scopes) {
@@ -61,7 +61,7 @@ describe("the connect page for a signed-in person", () => {
     const hostile = renderConnectPage(personPage({
       request: { ...request, client: { clientName: "<script>x</script>", host: "evil.example" } },
       person,
-      owned: [{ ...agent("a", "opencode"), user: { id: 'a"b', username: "a<b", displayName: "<img src=x>", avatarUrl: null } }],
+      owned: [{ ...agent("a", "opencode"), user: { id: 'a"b', username: "a<b", displayName: "<img src=x>", avatarUrl: null, countryCode: null, regionCode: null } }],
       newAgentRefusal: null,
       consentToken: 'token"1',
     }));

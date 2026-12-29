@@ -62,7 +62,7 @@ export function verifyV20Migration(open: (filename: string) => SqliteDatabase): 
         seeded ? ["human"] : [],
       );
       assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, CURRENT_SQLITE_PRODUCT_SCHEMA_VERSION);
-      assert.equal(userColumns(db).at(-1), "kind");
+      assert.deepEqual(userColumns(db).slice(-3), ["kind", "country_code", "region_code"]);
       assert.equal(db.prepare("SELECT count(*) AS n FROM agents").get()?.n, 0);
       assert.equal(db.prepare("SELECT count(*) AS n FROM node_reports").get()?.n, 0);
       if (seeded) {

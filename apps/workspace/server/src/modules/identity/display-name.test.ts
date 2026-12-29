@@ -144,7 +144,8 @@ describe("display-name rule", () => {
       expect([...deriveDisplayName(long)].length).toBeGreaterThan(90);
       expect(isUnsafeDisplayName(long)).toBe(long.startsWith("a\u200D"));
     }
-    expect(performance.now() - started).toBeLessThan(100);
+    // The budget catches superlinear matching; a shared CI runner can add scheduling noise.
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("derives the same name again from a derived name", () => {

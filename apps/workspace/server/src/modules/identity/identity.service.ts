@@ -17,6 +17,7 @@ import {
 import { logger } from "../../logging/logger.js";
 import { recordSignup } from "../../middleware/loop-metrics.js";
 import type { EmailSender } from "../../integrations/email/index.js";
+import { NO_VIEWER_LOCATION } from "./viewer-location.js";
 import type { WriteSource } from "./write-source.js";
 import type {
   IdentityRepository,
@@ -49,6 +50,7 @@ import type {
   SessionView,
   User,
   UserProfilePatch,
+  ViewerLocation,
   DiscordOAuthProvider,
   DiscordBotLogin,
   ExternalIdentity,
@@ -159,6 +161,7 @@ export interface IdentityModule {
     readonly oauthCookieHeader: string | undefined;
     readonly sessionCookieHeader: string | undefined;
     readonly host: string;
+    readonly location?: ViewerLocation | undefined;
   }): Promise<{
     readonly returnTo: string;
     readonly issuedSession: IssuedSession | null;
@@ -180,6 +183,7 @@ export interface IdentityModule {
     readonly oauthCookieHeader: string | undefined;
     readonly sessionCookieHeader: string | undefined;
     readonly host: string;
+    readonly location?: ViewerLocation | undefined;
   }): Promise<{
     readonly returnTo: string;
     readonly issuedSession: IssuedSession | null;
@@ -201,6 +205,7 @@ export interface IdentityModule {
     readonly oauthCookieHeader: string | undefined;
     readonly sessionCookieHeader: string | undefined;
     readonly host: string;
+    readonly location?: ViewerLocation | undefined;
   }): Promise<{
     readonly returnTo: string;
     readonly issuedSession: IssuedSession | null;
@@ -317,6 +322,8 @@ export function createIdentityModule(options: {
       username: user.username,
       displayName: user.displayName,
       avatarUrl: user.avatarUrl,
+      countryCode: user.countryCode,
+      regionCode: user.regionCode,
       ...(stored.kind === "agent"
         ? { kind: "agent", claimed: stored.claimed }
         : { kind: "human" }),
@@ -430,11 +437,14 @@ export function createIdentityModule(options: {
       const displayName = validDisplayName(input.displayName);
       const password = validPassword(input.password);
       const createdAt = now();
+      const location = input.location ?? NO_VIEWER_LOCATION;
       const user: User = {
         id: randomUUID(),
         username,
         displayName,
         avatarUrl: null,
+        countryCode: location.countryCode,
+        regionCode: location.regionCode,
       };
       const issued = createSessionToken(
         createdAt,
@@ -587,11 +597,14 @@ export function createIdentityModule(options: {
         "browser"
       );
       for (let attempt = 0; attempt < 5; attempt += 1) {
+        const location = input.location ?? NO_VIEWER_LOCATION;
         const user: User = {
           id: randomUUID(),
           username: usernameFromEmail(email, attempt),
           displayName: deriveUserDisplayName(email.split("@")[0]),
           avatarUrl: null,
+          countryCode: location.countryCode,
+          regionCode: location.regionCode,
         };
         try {
           await repository.createEmailUser({
@@ -646,6 +659,8 @@ export function createIdentityModule(options: {
           // Many agents share one client name; the username's random suffix tells them apart.
           displayName: clientName === undefined ? label : `${clientName} · ${username.slice(-4)}`,
           avatarUrl: null,
+          countryCode: null,
+          regionCode: null,
         };
         try {
           await repository.createAgentUser({
@@ -717,6 +732,8 @@ export function createIdentityModule(options: {
         ),
         displayName,
         avatarUrl,
+        countryCode: null,
+        regionCode: null,
       };
       const token = createSessionToken(
         createdAt,
@@ -881,6 +898,8 @@ export function createIdentityModule(options: {
           username: stored.username,
           displayName: stored.displayName,
           avatarUrl: stored.avatarUrl,
+          countryCode: stored.countryCode,
+          regionCode: stored.regionCode,
         },
         sessionId: stored.sessionId,
         expiresAt: stored.expiresAt,
@@ -1028,6 +1047,7 @@ export function createIdentityModule(options: {
       readonly oauthCookieHeader: string | undefined;
       readonly sessionCookieHeader: string | undefined;
       readonly host: string;
+      readonly location?: ViewerLocation | undefined;
     }
   ) {
     if (!oauthProvider || !oauthStateSecret) {
@@ -1158,7 +1178,8 @@ export function createIdentityModule(options: {
         provider,
         identity,
         verifiedEmail,
-        oauth.returnTo
+        oauth.returnTo,
+        input.location ?? NO_VIEWER_LOCATION
       ),
     };
   }
@@ -1197,7 +1218,8 @@ export function createIdentityModule(options: {
     provider: ExternalIdentityProvider,
     identity: ExternalIdentity,
     verifiedEmail: string | null,
-    returnTo: string
+    returnTo: string,
+    location: ViewerLocation
   ): Promise<IssuedSession> {
     const createdAt = now();
     const token = createSessionToken(
@@ -1217,6 +1239,8 @@ export function createIdentityModule(options: {
         ),
         displayName: deriveUserDisplayName(identity.displayName, identity.username),
         avatarUrl: validAvatarUrl(identity.avatarUrl),
+        countryCode: location.countryCode,
+        regionCode: location.regionCode,
       };
       try {
         await repository.createExternalUser({

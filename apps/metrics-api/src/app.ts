@@ -9,6 +9,7 @@ import {
   buildEditUsersResult,
   buildDailyBuckets,
   buildFirstEditResult,
+  buildRegistrationCountriesResult,
   buildRepeatEditResult,
   buildSignupMethodsResult,
   EDIT_USERS_METRIC,
@@ -19,6 +20,7 @@ import {
   METRICS,
   parseActivationWindow,
   parseTimeRange,
+  REGISTRATION_COUNTRIES_METRIC,
   REPEAT_EDIT_METRIC,
   repeatEditActivityRange,
   SIGNUP_METHODS_METRIC,
@@ -70,6 +72,11 @@ export function createMetricsApplication(options: MetricsApplicationOptions): ex
           metric: EDIT_USERS_METRIC.name,
           path: EDIT_USERS_METRIC.path,
           description: EDIT_USERS_METRIC.description,
+        },
+        {
+          metric: REGISTRATION_COUNTRIES_METRIC.name,
+          path: REGISTRATION_COUNTRIES_METRIC.path,
+          description: REGISTRATION_COUNTRIES_METRIC.description,
         },
       ],
     });
@@ -142,6 +149,23 @@ export function createMetricsApplication(options: MetricsApplicationOptions): ex
         timezone: "UTC",
         total: result.total,
         methods: result.methods,
+        buckets: result.buckets,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+  app.get(REGISTRATION_COUNTRIES_METRIC.path, async (request, response, next) => {
+    try {
+      const range = parseTimeRange(request.query as Record<string, unknown>);
+      const records = await options.store.signupRecords(range);
+      const result = buildRegistrationCountriesResult(range, records);
+      response.json({
+        metric: REGISTRATION_COUNTRIES_METRIC.name,
+        from: new Date(range.from).toISOString(),
+        to: new Date(range.to).toISOString(),
+        timezone: "UTC",
+        summary: { total: result.total, countries: result.countries },
         buckets: result.buckets,
       });
     } catch (error) {

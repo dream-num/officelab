@@ -104,7 +104,7 @@ export function verifyV13Migration(
     );
     assert.deepEqual(userColumns(migrated.connection), [
       "id", "username", "display_name", "avatar_url", "created_at",
-      "updated_at", "email", "kind",
+      "updated_at", "email", "kind", "country_code", "region_code",
     ]);
     assert.deepEqual(
       (

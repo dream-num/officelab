@@ -9,7 +9,7 @@ const DAY = 24 * 60 * 60 * 1000;
 function claims() {
   const clock = { at: 0 };
   const owners = new Map<string, string>();
-  const user = (id: string) => ({ id, username: id, displayName: id, avatarUrl: null });
+  const user = (id: string) => ({ id, username: id, displayName: id, avatarUrl: null, countryCode: null, regionCode: null });
   const database = new SqliteDatabase(":memory:");
   onTestFinished(() => database.close());
   const codes = new SqliteIdentityRepository(database);

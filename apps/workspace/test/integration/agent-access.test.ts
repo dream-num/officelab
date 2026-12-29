@@ -49,7 +49,7 @@ describe("principal kind", () => {
     const { origin, application } = await start();
     const agent = await createAgent(origin);
     const exchanged = (await (await exchange(origin, agent.token)).json()) as { user: unknown };
-    const agentUser = { id: agent.id, username: agent.username, displayName: "agent", avatarUrl: null, kind: "agent", claimed: false };
+    const agentUser = { id: agent.id, username: agent.username, displayName: "agent", avatarUrl: null, countryCode: null, regionCode: null, kind: "agent", claimed: false };
     expect(exchanged.user).toEqual(agentUser);
     expect(await session(origin, agent.cookie)).toMatchObject({ authenticated: true, user: agentUser });
 
@@ -59,7 +59,7 @@ describe("principal kind", () => {
       .run(human.id, agent.id);
     expect((await session(origin, agent.cookie)).user).toEqual({ ...agentUser, claimed: true });
     expect((await session(origin, human.cookie)).user).toEqual({
-      id: human.id, username: "alice", displayName: "alice", avatarUrl: null, kind: "human",
+      id: human.id, username: "alice", displayName: "alice", avatarUrl: null, countryCode: null, regionCode: null, kind: "human",
     });
   });
 });

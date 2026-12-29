@@ -8,7 +8,9 @@ CREATE TABLE IF NOT EXISTS users (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   email TEXT COLLATE NOCASE,
-  kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human', 'agent'))
+  kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human', 'agent')),
+  country_code TEXT,
+  region_code TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS users_email
   ON users(email)
@@ -817,7 +819,7 @@ CREATE INDEX IF NOT EXISTS login_sessions_pat
 CREATE INDEX IF NOT EXISTS login_sessions_grant
   ON login_sessions(issued_for_grant_id) WHERE issued_for_grant_id IS NOT NULL;
 
-PRAGMA user_version = 37;
+PRAGMA user_version = 38;
 
 CREATE TABLE IF NOT EXISTS html_view_drafts (
   id TEXT PRIMARY KEY,                       -- randomUUID; appears in /drafts/<id>

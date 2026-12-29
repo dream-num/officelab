@@ -173,7 +173,7 @@ describe("claiming an agent", () => {
     const activeAt = Date.now();
     expect((await send(origin, "GET", "/api/spaces", undefined, agent.cookie)).status).toBe(200);
     expect(await agents(origin, alice.cookie)).toEqual([{
-      id: agent.id, username: agent.username, displayName: "agent", avatarUrl: null,
+      id: agent.id, username: agent.username, displayName: "agent", avatarUrl: null, countryCode: null, regionCode: null,
       spaceId: await personalSpaceId(origin, agent.cookie), files: 1, lastActiveAt: activeAt, stopped: false,
     }]);
 

@@ -51,6 +51,15 @@ export const EDIT_USERS_METRIC = {
     "Distinct human users with an effective edit during the 7 complete UTC days ending on each bucket date.",
 } as const;
 
+export const REGISTRATION_COUNTRIES_METRIC = {
+  name: "users.registrations-by-country",
+  path: "/metrics-api/users/registrations-by-country",
+  description:
+    "Daily count and share of new human accounts by the country captured from their network location at account creation. Accounts without a country are listed as unknown and stay in the denominator.",
+} as const;
+
+export const UNKNOWN_COUNTRY = "unknown";
+
 export const EDIT_USERS_WINDOW_DAYS = 7;
 
 export const SIGNUP_METHODS = [
@@ -68,6 +77,7 @@ export interface SignupRecord {
   readonly userId: string;
   readonly registeredAt: number;
   readonly method: SignupMethod;
+  readonly countryCode: string | null;
 }
 
 export interface SignupMethodShare {
@@ -87,6 +97,25 @@ export interface SignupMethodsResult {
   readonly total: number;
   readonly methods: SignupMethodShares;
   readonly buckets: readonly SignupMethodBucket[];
+}
+
+export interface CountryShare {
+  readonly count: number;
+  readonly share: number | null;
+}
+
+export type CountryShares = Readonly<Record<string, CountryShare>>;
+
+export interface RegistrationCountryBucket {
+  readonly date: string;
+  readonly total: number;
+  readonly countries: CountryShares;
+}
+
+export interface RegistrationCountriesResult {
+  readonly total: number;
+  readonly countries: CountryShares;
+  readonly buckets: readonly RegistrationCountryBucket[];
 }
 
 export interface EditEvent {
@@ -420,6 +449,46 @@ export function buildSignupMethodsResult(
   };
 }
 
+export function buildRegistrationCountriesResult(
+  range: TimeRange,
+  records: readonly SignupRecord[],
+): RegistrationCountriesResult {
+  const firstDay = Math.floor(range.from / DAY_MS);
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  const countsByDay = new Map<number, Map<string, number>>();
+  const totalCounts = new Map<string, number>();
+  let total = 0;
+  for (const record of records) {
+    if (record.registeredAt < range.from || record.registeredAt >= range.to) continue;
+    const code = record.countryCode ?? UNKNOWN_COUNTRY;
+    const day = Math.floor(record.registeredAt / DAY_MS);
+    let counts = countsByDay.get(day);
+    if (counts === undefined) {
+      counts = new Map();
+      countsByDay.set(day, counts);
+    }
+    counts.set(code, (counts.get(code) ?? 0) + 1);
+    totalCounts.set(code, (totalCounts.get(code) ?? 0) + 1);
+    total++;
+  }
+  const buckets: RegistrationCountryBucket[] = [];
+  for (let day = firstDay; day <= lastDay; day++) {
+    const counts = countsByDay.get(day) ?? new Map<string, number>();
+    let dayTotal = 0;
+    for (const count of counts.values()) dayTotal += count;
+    buckets.push({
+      date: isoDate(day),
+      total: dayTotal,
+      countries: countryShares(counts, dayTotal),
+    });
+  }
+  return {
+    total,
+    countries: countryShares(totalCounts, total),
+    buckets,
+  };
+}
+
 export function buildFirstEditResult(
   range: TimeRange,
   users: readonly ActivationUser[],
@@ -556,6 +625,20 @@ export function buildEditUsersResult(
     observing: latestObserving,
     buckets,
   };
+}
+
+function countryShares(
+  counts: ReadonlyMap<string, number>,
+  total: number,
+): CountryShares {
+  const codes = [...counts.keys()].filter((code) => code !== UNKNOWN_COUNTRY).sort();
+  const keys = [...codes, UNKNOWN_COUNTRY];
+  const shares: Record<string, CountryShare> = {};
+  for (const code of keys) {
+    const count = counts.get(code) ?? 0;
+    shares[code] = { count, share: total === 0 ? null : count / total };
+  }
+  return shares;
 }
 
 function emptySignupMethodCounts(): Record<SignupMethod, number> {

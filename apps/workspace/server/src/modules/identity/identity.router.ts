@@ -9,6 +9,7 @@ import type { IdentityModule } from "./identity.service.js";
 import type { AgentBudget } from "./identity.types.js";
 import { resolveMcpResourceForHost, type McpOAuthConfig } from "./mcp-oauth.js";
 import { createSourceRateLimiter, SOURCE_WINDOW_SECONDS, type SourceRateStore } from "./source-rate-limiter.js";
+import { viewerLocationFromRequest } from "./viewer-location.js";
 
 const WORKSPACE_AGENTS_CLIENT_ID = "univer-workspace-agents";
 const MAX_AGENT_LABEL_LENGTH = 64;
@@ -44,6 +45,7 @@ export function createIdentityRouter(options: {
       displayName: request.body?.displayName,
       password: request.body?.password,
       returnTo: loginReturnTo(request),
+      location: viewerLocationFromRequest(request),
     });
     setSessionCookie(response, identity, issued.cookieValue, options);
     response.status(201).json(issued.view);
@@ -94,6 +96,7 @@ export function createIdentityRouter(options: {
       email: request.body?.email,
       code: request.body?.code,
       returnTo: loginReturnTo(request),
+      location: viewerLocationFromRequest(request),
     });
     setSessionCookie(response, identity, issued.cookieValue, options);
     response.json(issued.view);
@@ -338,6 +341,7 @@ export function createIdentityRouter(options: {
         oauthCookieHeader: request.headers.cookie,
         sessionCookieHeader: request.headers.cookie,
         host: requestHost(request),
+        location: viewerLocationFromRequest(request),
       });
       if (result.issuedSession) {
         setSessionCookie(
@@ -407,6 +411,7 @@ export function createIdentityRouter(options: {
         oauthCookieHeader: request.headers.cookie,
         sessionCookieHeader: request.headers.cookie,
         host: requestHost(request),
+        location: viewerLocationFromRequest(request),
       });
       if (result.issuedSession) {
         setSessionCookie(
@@ -476,6 +481,7 @@ export function createIdentityRouter(options: {
         oauthCookieHeader: request.headers.cookie,
         sessionCookieHeader: request.headers.cookie,
         host: requestHost(request),
+        location: viewerLocationFromRequest(request),
       });
       if (result.issuedSession) {
         setSessionCookie(

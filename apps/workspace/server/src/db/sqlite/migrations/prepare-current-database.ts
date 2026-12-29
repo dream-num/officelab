@@ -1,5 +1,6 @@
 import { migrateV35ToV36 } from "./v35-to-v36/migrate.js";
 import { migrateV36ToV37 } from "./v36-to-v37/migrate.js";
+import { migrateV37ToV38 } from "./v37-to-v38/migrate.js";
 import { migrateV34ToV35 } from "./v34-to-v35/migrate.js";
 import { migrateV33ToV34 } from "./v33-to-v34/migrate.js";
 import { migrateV32ToV33 } from "./v32-to-v33/migrate.js";
@@ -181,6 +182,7 @@ const MIGRATION_STEPS: readonly ((database: DatabaseSync) => void)[] = [
   migrateV34ToV35,
   migrateV35ToV36,
   migrateV36ToV37,
+  migrateV37ToV38,
 ];
 
 /**
@@ -225,6 +227,7 @@ const VERSION_FINGERPRINTS: readonly ((database: DatabaseSync) => void)[] = [
   assertV35Fingerprint,
   assertV36Fingerprint,
   assertV37Fingerprint,
+  assertV38Fingerprint,
 ];
 
 export function assertCurrentProductFingerprint(database: DatabaseSync): void {
@@ -859,7 +862,7 @@ function assertColumns(
   database: DatabaseSync,
   table: string,
   expected: readonly string[],
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 35 | 36
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 23 | 35 | 36 | 38
 ): void {
   const actual = database.prepare(`PRAGMA table_info(${table})`).all() as unknown as Array<{
     readonly name: string;
@@ -938,25 +941,25 @@ function assertV20Fingerprint(database: DatabaseSync, userColumns: readonly stri
   if (!hasObject(database, "index", "skill_drafts_due") || !sql.includes("UNIQUE (author_user_id, idempotency_key)") || !sql.includes("json_valid(files)") || !sql.includes("(state = 'published') = (result_folder_node_id IS NOT NULL)")) throw new Error("Product database V20 fingerprint mismatch (Skill drafts).");
 }
 
-export function assertV21Fingerprint(database: DatabaseSync, intentColumns: readonly string[] = INTENT_COLUMNS, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[]): void {
-  assertV20Fingerprint(database, [...USER_COLUMNS, "kind"], intentColumns, draftColumns, spaceColumns);
+export function assertV21Fingerprint(database: DatabaseSync, intentColumns: readonly string[] = INTENT_COLUMNS, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[], userColumns: readonly string[] = [...USER_COLUMNS, "kind"]): void {
+  assertV20Fingerprint(database, userColumns, intentColumns, draftColumns, spaceColumns);
   assertColumns(database, "agents", ["user_id", "owner_user_id", "claimed_at", "origin_label", "created_at", "last_active_at", "expires_at", "banned_at"], 21);
   assertColumns(database, "node_reports", ["id", "node_id", "reporter_user_id", "reason", "created_at"], 21);
   if (!objectSql(database, "table", "users").includes("kind TEXT NOT NULL DEFAULT 'human' CHECK (kind IN ('human', 'agent'))") || !objectSql(database, "table", "agents").includes("CHECK ((owner_user_id IS NULL) = (claimed_at IS NULL))")) throw new Error("Product database V21 fingerprint mismatch (User kind or Agents).");
 }
 
-export function assertV22Fingerprint(database: DatabaseSync, intentColumns: readonly string[] = INTENT_COLUMNS, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[]): void {
-  assertV21Fingerprint(database, intentColumns, draftColumns, spaceColumns);
+export function assertV22Fingerprint(database: DatabaseSync, intentColumns: readonly string[] = INTENT_COLUMNS, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV21Fingerprint(database, intentColumns, draftColumns, spaceColumns, userColumns);
 }
 
-export function assertV23Fingerprint(database: DatabaseSync, intentColumns: readonly string[] = INTENT_COLUMNS, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[]): void {
-  assertV22Fingerprint(database, intentColumns, draftColumns, spaceColumns);
+export function assertV23Fingerprint(database: DatabaseSync, intentColumns: readonly string[] = INTENT_COLUMNS, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV22Fingerprint(database, intentColumns, draftColumns, spaceColumns, userColumns);
   assertColumns(database, "executor_access", ["user_id", "granted_at"], 23);
   if (!objectSql(database, "table", "executor_access").includes("user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE")) throw new Error("Product database V23 fingerprint mismatch (executor access).");
 }
 
-export function assertV24Fingerprint(database: DatabaseSync, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[]): void {
-  assertV23Fingerprint(database, [...INTENT_COLUMNS, "copied_from_node_id"], draftColumns, spaceColumns);
+export function assertV24Fingerprint(database: DatabaseSync, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV23Fingerprint(database, [...INTENT_COLUMNS, "copied_from_node_id"], draftColumns, spaceColumns, userColumns);
   if (
     !objectSql(database, "table", "nodes").includes("copied_from_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL") ||
     !hasObject(database, "index", "nodes_copied_from") ||
@@ -966,90 +969,95 @@ export function assertV24Fingerprint(database: DatabaseSync, draftColumns: reado
   ) throw new Error("Product database V24 fingerprint mismatch (copy source, Link Sharing columns or the copy Operation kind differ).");
 }
 
-export function assertV25Fingerprint(database: DatabaseSync, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[]): void {
-  assertV24Fingerprint(database, draftColumns, spaceColumns);
+export function assertV25Fingerprint(database: DatabaseSync, draftColumns: readonly string[] = DRAFT_COLUMNS, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV24Fingerprint(database, draftColumns, spaceColumns, userColumns);
 }
 
-export function assertV26Fingerprint(database: DatabaseSync, draftColumns: readonly string[] = [...DRAFT_COLUMNS, "source_worktree_id"], spaceColumns?: readonly string[]): void {
-  assertV25Fingerprint(database, draftColumns, spaceColumns);
+export function assertV26Fingerprint(database: DatabaseSync, draftColumns: readonly string[] = [...DRAFT_COLUMNS, "source_worktree_id"], spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV25Fingerprint(database, draftColumns, spaceColumns, userColumns);
   if (!hasObject(database, "index", "html_view_drafts_source_worktree") ||
       !objectSql(database, "table", "html_view_drafts").includes("source_worktree_id TEXT"))
     throw new Error("Product database V26 fingerprint mismatch (HTML View draft source Worktree).");
 }
 
-export function assertV27Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[]): void {
-  assertV26Fingerprint(database, [...DRAFT_COLUMNS, "source_worktree_id", "superseded_by", "revises_draft_id"], spaceColumns);
+export function assertV27Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV26Fingerprint(database, [...DRAFT_COLUMNS, "source_worktree_id", "superseded_by", "revises_draft_id"], spaceColumns, userColumns);
   if (!objectSql(database, "table", "html_view_drafts").includes("'superseded'"))
     throw new Error("Product database V27 fingerprint mismatch (superseded HTML View drafts).");
 }
 
-export function assertV28Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[]): void {
-  assertV27Fingerprint(database, spaceColumns);
+export function assertV28Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV27Fingerprint(database, spaceColumns, userColumns);
   if (!objectSql(database, "table", "forks").includes("UNIQUE (owner_user_id, name)") ||
       !objectSql(database, "table", "worktrees").includes("fork_id TEXT REFERENCES forks(id) ON DELETE SET NULL CHECK (fork_id IS NULL OR kind = 'team')") ||
       !hasObject(database, "index", "worktrees_open_fork"))
     throw new Error("Product database V28 fingerprint mismatch (forks).");
 }
 
-export function assertV29Fingerprint(database: DatabaseSync, spaceColumns: readonly string[] = [...SPACE_COLUMNS, "description", "slug", "proposals"]): void {
-  assertV28Fingerprint(database, spaceColumns);
+export function assertV29Fingerprint(database: DatabaseSync, spaceColumns: readonly string[] = [...SPACE_COLUMNS, "description", "slug", "proposals"], userColumns?: readonly string[]): void {
+  assertV28Fingerprint(database, spaceColumns, userColumns);
   if (!objectSql(database, "table", "spaces").includes("proposals TEXT NOT NULL DEFAULT 'members' CHECK (proposals IN ('members', 'accountable', 'anyone'))"))
     throw new Error("Product database V29 fingerprint mismatch (proposals setting).");
 }
 
-export function assertV30Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[]): void {
-  assertV29Fingerprint(database, spaceColumns);
+export function assertV30Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV29Fingerprint(database, spaceColumns, userColumns);
   if (!objectSql(database, "table", "worktrees").includes("issue_id TEXT REFERENCES issues(id) ON DELETE SET NULL CHECK (issue_id IS NULL OR kind = 'team')") ||
       !hasObject(database, "index", "worktrees_issue"))
     throw new Error("Product database V30 fingerprint mismatch (pull request Issue link).");
 }
 
-export function assertV31Fingerprint(database: DatabaseSync, spaceColumns: readonly string[] = [...SPACE_COLUMNS, "description", "slug", "proposals", "accept_after_hours"]): void {
-  assertV30Fingerprint(database, spaceColumns);
+export function assertV31Fingerprint(database: DatabaseSync, spaceColumns: readonly string[] = [...SPACE_COLUMNS, "description", "slug", "proposals", "accept_after_hours"], userColumns?: readonly string[]): void {
+  assertV30Fingerprint(database, spaceColumns, userColumns);
   if (!objectSql(database, "table", "spaces").includes("accept_after_hours INTEGER CHECK (accept_after_hours > 0)") ||
       !objectSql(database, "table", "issue_verdicts").includes("CHECK (operation_id IS NULL OR kind = 'reverted')") ||
       !hasObject(database, "index", "issue_verdicts_issue"))
     throw new Error("Product database V31 fingerprint mismatch (Issue verdicts).");
 }
 
-export function assertV32Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[]): void {
-  assertV31Fingerprint(database, spaceColumns);
+export function assertV32Fingerprint(database: DatabaseSync, spaceColumns?: readonly string[], userColumns?: readonly string[]): void {
+  assertV31Fingerprint(database, spaceColumns, userColumns);
   if (!objectSql(database, "table", "worktree_checks").includes("PRIMARY KEY (worktree_id, content_key, name, reporter_user_id)"))
     throw new Error("Product database V32 fingerprint mismatch (pull request check results).");
 }
 
-export function assertV33Fingerprint(database: DatabaseSync): void {
-  assertV32Fingerprint(database, [...SPACE_COLUMNS, "description", "slug", "proposals", "accept_after_hours", "landing"]);
+export function assertV33Fingerprint(database: DatabaseSync, userColumns?: readonly string[]): void {
+  assertV32Fingerprint(database, [...SPACE_COLUMNS, "description", "slug", "proposals", "accept_after_hours", "landing"], userColumns);
   if (!objectSql(database, "table", "spaces").includes("landing TEXT NOT NULL DEFAULT 'review' CHECK (landing IN ('review', 'checks'))"))
     throw new Error("Product database V33 fingerprint mismatch (landing setting).");
 }
 
-export function assertV34Fingerprint(database: DatabaseSync): void {
-  assertV33Fingerprint(database);
+export function assertV34Fingerprint(database: DatabaseSync, userColumns?: readonly string[]): void {
+  assertV33Fingerprint(database, userColumns);
   if (!objectSql(database, "table", "operations").includes("'revert_worktrees'"))
     throw new Error("Product database V34 fingerprint mismatch (revert Operation kind).");
 }
 
-export function assertV35Fingerprint(database: DatabaseSync): void {
-  assertV34Fingerprint(database);
+export function assertV35Fingerprint(database: DatabaseSync, userColumns?: readonly string[]): void {
+  assertV34Fingerprint(database, userColumns);
   assertColumns(database, "source_rate_events", ["id", "action", "source", "created_at"], 35);
   if (!hasObject(database, "index", "source_rate_events_source") || !hasObject(database, "index", "source_rate_events_expiry"))
     throw new Error("Product database V35 fingerprint mismatch (source rate events).");
 }
 
-export function assertV36Fingerprint(database: DatabaseSync): void {
-  assertV35Fingerprint(database);
+export function assertV36Fingerprint(database: DatabaseSync, userColumns?: readonly string[]): void {
+  assertV35Fingerprint(database, userColumns);
   assertColumns(database, "sign_in_codes", ["kind", "code_hash", "user_code_hash", "subject_user_id", "payload_json", "state", "grant_id", "created_at", "expires_at"], 36);
   if (!hasObject(database, "index", "sign_in_codes_expiry") || !hasObject(database, "index", "sign_in_codes_subject"))
     throw new Error("Product database V36 fingerprint mismatch (sign-in codes).");
 }
 
-export function assertV37Fingerprint(database: DatabaseSync): void {
-  assertV36Fingerprint(database);
+export function assertV37Fingerprint(database: DatabaseSync, userColumns?: readonly string[]): void {
+  assertV36Fingerprint(database, userColumns);
   if (
     !["users_kind_created", "resources_created", "worktree_node_intents_created", "operations_kind_state_created"]
       .every((name) => hasObject(database, "index", name))
   ) {
     throw new Error("Product database V37 fingerprint mismatch (metrics indexes).");
   }
+}
+
+export function assertV38Fingerprint(database: DatabaseSync): void {
+  assertV37Fingerprint(database, [...USER_COLUMNS, "kind", "country_code", "region_code"]);
+  assertColumns(database, "users", [...USER_COLUMNS, "kind", "country_code", "region_code"], 38);
 }

@@ -5,6 +5,7 @@ import { productSchemaFingerprint } from "../../server/src/db/postgres/initializ
 import { loadConfig } from "../../server/src/config.js";
 import { createPostgresTestSchema } from "../support/postgres/schema.js";
 import { withoutV24Columns } from "../support/v24-downgrade.js";
+import { withoutV38Columns } from "../support/v38-downgrade.js";
 
 const url = process.env.WORKSPACE_TEST_POSTGRES_URL;
 
@@ -30,9 +31,9 @@ describe.skipIf(!url)("PostgreSQL startup", () => {
     const reopened = await openProductDatabase(config);
     try { expect(await reopened.repositories.identity.usernameExists("KEPT")).toBe(true); }
     finally { await reopened.close(); }
-    await schema.pool.query("UPDATE workspace_product_schema SET version=18");
+    await schema.pool.query("UPDATE workspace_product_schema SET version=19");
     await expect(openProductDatabase(config)).rejects.toThrow(/Unsupported/);
-    await schema.pool.query("UPDATE workspace_product_schema SET version=17");
+    await schema.pool.query("UPDATE workspace_product_schema SET version=18");
     await schema.pool.query("DROP INDEX users_username");
     await expect(openProductDatabase(config)).rejects.toThrow(/modified/);
     expect((await schema.pool.query("SELECT username FROM users")).rows).toEqual([{ username: "kept" }]);
@@ -106,11 +107,11 @@ describe.skipIf(!url)("PostgreSQL startup", () => {
       columns: (await schema.pool.query("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() ORDER BY table_name, ordinal_position")).rows,
       constraints: (await schema.pool.query("SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE connamespace = current_schema()::regnamespace ORDER BY conname")).rows,
     });
-    const users = async () => (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows;
+    const users = async () => withoutV38Columns("users", (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows);
 
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     await downgrade(schema, 2);
     await schema.pool.query("INSERT INTO users (id, username, display_name, created_at, updated_at) VALUES ('u', 'owner', 'Owner', 1, 1)");
     const before = await users();
@@ -351,7 +352,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
     });
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     await downgrade(schema, 7);
     if (seeded) {
       await schema.pool.query(`
@@ -557,7 +558,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
       indexes: (await schema.pool.query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() ORDER BY indexname")).rows,
     });
     const rows = async () => ({
-      users: (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows,
+      users: withoutV38Columns("users", (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows),
       worktrees: (await schema.pool.query("SELECT * FROM worktrees ORDER BY id")).rows,
       operations: (await schema.pool.query("SELECT * FROM operations ORDER BY id")).rows,
     });
@@ -686,7 +687,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
       indexes: (await schema.pool.query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() ORDER BY indexname")).rows,
     });
     const rows = async () => ({
-      users: (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows,
+      users: withoutV38Columns("users", (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows),
       operations: (await schema.pool.query("SELECT * FROM operations ORDER BY id")).rows,
     });
     await start();
@@ -719,12 +720,12 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
       indexes: (await schema.pool.query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() ORDER BY indexname")).rows,
     });
     const rows = async () => ({
-      users: (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows,
+      users: withoutV38Columns("users", (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows),
       events: (await schema.pool.query("SELECT * FROM source_rate_events ORDER BY id")).rows,
     });
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     await downgrade(schema, 15);
     if (seeded) {
       await schema.pool.query(`INSERT INTO users (id, username, display_name, created_at, updated_at) VALUES ('u', 'owner', 'Owner', 1, 2);
@@ -752,7 +753,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
       indexes: (await schema.pool.query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema() ORDER BY indexname")).rows,
     });
     const rows = async () => ({
-      users: (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows,
+      users: withoutV38Columns("users", (await schema.pool.query("SELECT * FROM users ORDER BY id")).rows),
       events: (await schema.pool.query("SELECT * FROM source_rate_events ORDER BY id")).rows,
       codes: (await schema.pool.query("SELECT * FROM sign_in_codes ORDER BY created_at")).rows,
     });
@@ -762,7 +763,7 @@ VALUES ($1, 'u', $1, 'create', 's', 'Page.univer.html', $1, 3, $2, 'text/html', 
     )).rows;
     await start();
     const fresh = await structure();
-    expect(fresh.version).toMatchObject([{ version: 17 }]);
+    expect(fresh.version).toMatchObject([{ version: 18 }]);
     expect(await metricIndexes()).toEqual([
       { indexname: "operations_kind_state_created" },
       { indexname: "resources_created" },
@@ -810,6 +811,7 @@ async function downgrade(schema: { readonly pool: Pool }, version: 1 | 2 | 3 | 4
       DROP INDEX worktree_node_intents_created;
       DROP INDEX operations_kind_state_created;
     `);
+    if (version < 18) await client.query("ALTER TABLE users DROP COLUMN region_code, DROP COLUMN country_code");
     if (version < 16) await client.query("DROP TABLE sign_in_codes");
     if (version < 15) await client.query("DROP TABLE source_rate_events");
     if (version < 14) await client.query(`

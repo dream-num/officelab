@@ -27,7 +27,8 @@ function createFixture(): Fixture {
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
         created_at INTEGER NOT NULL,
-        email TEXT
+        email TEXT,
+        country_code TEXT
       );
       CREATE TABLE password_credentials (
         user_id TEXT PRIMARY KEY,
@@ -338,6 +339,12 @@ describe("metrics API", () => {
               path: "/metrics-api/edits/users-7d",
               description:
                 "Distinct human users with an effective edit during the 7 complete UTC days ending on each bucket date.",
+            },
+            {
+              metric: "users.registrations-by-country",
+              path: "/metrics-api/users/registrations-by-country",
+              description:
+                "Daily count and share of new human accounts by the country captured from their network location at account creation. Accounts without a country are listed as unknown and stay in the denominator.",
             },
           ],
         });

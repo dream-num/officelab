@@ -2986,6 +2986,10 @@ export interface components {
             displayName: string;
             /** Format: uri */
             avatarUrl: string | null;
+            /** @description ISO 3166-1 alpha-2 country code captured from the viewer's network location when the account was created; null when unknown. */
+            countryCode: string | null;
+            /** @description ISO 3166-2 first-level subdivision code captured with countryCode when the account was created; null when unknown. */
+            regionCode: string | null;
             /** @enum {string} */
             kind: "human" | "agent";
             /** @description Present only for an agent. Whether a human has claimed it. */

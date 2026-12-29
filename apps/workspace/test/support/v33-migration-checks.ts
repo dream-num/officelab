@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { withoutV38Columns } from "./v38-downgrade.js";
 import { CURRENT_SQLITE_PRODUCT_SCHEMA_VERSION, type SqliteDatabase } from "../../server/src/db/sqlite/connection.js";
 import { DROP_V34_SQL } from "./v34-downgrade.js";
 
@@ -28,7 +29,7 @@ export function verifyV33Migration(open: (filename: string) => SqliteDatabase): 
     return db;
   };
   const snapshot = (db: DatabaseSync) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('source_rate_events', 'sign_in_codes') ORDER BY name").all()
-    .map(({ name }) => [name, db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all()]);
+    .map(({ name }) => [name, withoutV38Columns(String(name), db.prepare(`SELECT * FROM ${name} ORDER BY rowid`).all())]);
   const version = (db: DatabaseSync) => db.prepare("PRAGMA user_version").get()?.user_version;
   const insertRevert = (db: DatabaseSync) => db.exec(`INSERT INTO operations (id, kind, actor_user_id, step, state, payload_json, next_attempt_at, created_at, updated_at)
     VALUES ('revert-1', 'revert_worktrees', 'u', 'reserved', 'pending', '{}', 7, 7, 7)`);
