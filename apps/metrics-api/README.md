@@ -9,13 +9,17 @@ Univer 文件内容编辑来自协同库。
 
 所有端点只接受 `GET`，成功响应为 JSON。
 
-| 端点                                                   | 说明                 |
-| ------------------------------------------------------ | -------------------- |
-| `GET /metrics-api`                                     | 列出可用指标和端点   |
-| `GET /metrics-api/health`                              | 检查服务与数据库连接 |
-| `GET /metrics-api/users/registrations?from=...&to=...` | 每天注册的用户数     |
-| `GET /metrics-api/documents/created?from=...&to=...`   | 每天新建的文档数     |
-| `GET /metrics-api/users/activation?from=...&to=...`    | 每天新用户的激活率   |
+| 端点                                                    | 说明                                            |
+| ------------------------------------------------------- | ----------------------------------------------- |
+| `GET /metrics-api`                                      | 列出可用指标和端点                              |
+| `GET /metrics-api/health`                               | 检查服务与数据库连接                            |
+| `GET /metrics-api/users/registrations?from=...&to=...`  | 每天注册的用户数                                |
+| `GET /metrics-api/documents/created?from=...&to=...`    | 每天新建的文档数                                |
+| `GET /metrics-api/users/activation?from=...&to=...`     | 每天新用户的激活率                              |
+| `GET /metrics-api/users/signup-methods?from=...&to=...` | 每天按首次建号方式分组的账号数及占比            |
+| `GET /metrics-api/edits/first-24h?from=...&to=...`      | 每天注册用户 24 小时内首次编辑率                |
+| `GET /metrics-api/edits/repeat-7d?from=...&to=...`      | 24 小时内编辑者首次编辑日后第 1 至 7 天再编辑率 |
+| `GET /metrics-api/edits/users-7d?from=...&to=...`       | 每天为终点的最近 7 个完整 UTC 自然日编辑人数    |
 
 `from` 和 `to` 必填，区间为左闭右开 `[from, to)`。每个值可以是：
 
@@ -87,6 +91,50 @@ Univer 文件内容编辑来自协同库。
 }
 ```
 
+### 首次建号方式
+
+`users.signup-methods` 按注册 UTC 日统计 `users.kind = 'human'` 的账号首次创建方式，
+每个桶和汇总都返回各方式的 `count` 与 `share`（`count / 当日建号总数`，没有账号时为
+`null`）。方式由创建账号时同事务写入的凭据推导：
+
+- 与 `users.created_at` 同时创建的 `password_credentials` 记为 `password`；
+- 与 `users.created_at` 同时创建的 `external_identities` 记为对应 `github`、`google`
+  或 `discord`；
+- 以上都没有但 `users.email` 非空记为 `email`（邮箱验证码建号）；
+- 其余记为 `unknown`。
+
+这个指标只统计**首次建号**。换一种方式登录已有账号不会产生新的 `users` 行，因此不计入。
+数据库没有登录尝试、登录成功或"老账号主动登录"的持久化事件：
+`email_login_codes` 只保留约一小时且没有 `user_id`，OAuth 与密码登录不落库，
+`login_sessions` 不记录登录方式且过期会被删除。因此"各方式发起人数、24 小时内成功人数及
+完成率、老账号主动登录人数"不能从当前数据库还原。
+
+### 编辑行为
+
+有效编辑事件与 `users.activation` 的编辑口径一致，只取 `users.kind = 'human'` 的用户：
+
+- 协同库 `collaboration_history_records` 中 `start_revision > 1` 的主干编辑；
+- 协同库 `collaboration_worktree_changesets` 中的草稿编辑（payload 的 `userID`）；
+- 产品库已完成的 `replace_blob_content` Operation。
+
+新建文件、上传、打开文件、同步他人修改都不是有效编辑。
+
+- `edits.first-24h`：按注册 UTC 日分队列，分子是注册后 `[registered_at,
+registered_at + 24h)` 内至少有一次有效编辑的用户数，分母是同日注册人数；窗口从每个
+  用户自己的注册时间起算，不按日界截断。
+- `edits.repeat-7d`：按同样的注册 UTC 日分队列，分母是该队列中上述 24 小时内编辑者，
+  分子是这些人中在首次编辑 UTC 日之后的第 1 至 7 个 UTC 自然日
+  （`[first_edit_day + 1d, first_edit_day + 8d)`）再次有效编辑的用户数。
+
+两个端点都返回每天的分子、分母和比例，并带 `observing` 标记。`observing: true` 表示到
+服务端当前时间为止，该队列的 24 小时或再编辑观察窗口还没有走完，比例是观察中的暂定值。
+
+### 7 个完整自然日编辑人数
+
+`edits.users-7d` 的每个桶以日期 `D` 为终点，统计 UTC 日 `[D-6, D]` 内有效编辑过的新老
+人类用户去重人数。`summary.users` 是最后一个桶的 7 天窗口人数，并返回该窗口的
+`windowStart` / `windowEnd`。如果桶的最后一天还没有过完，`observing` 为 `true`。
+
 ## 暂未提供的分享指标
 
 以下指标不能从当前数据库还原：
@@ -100,6 +148,26 @@ Univer 文件内容编辑来自协同库。
 - 分享注册转化率：依赖分享注册用户数和分享页面访问人数，因此同样无法从数据库计算。
 
 要做这些指标，需要 Workspace 先持久化归因和分享事件；仅凭当前表只能给出近似值或当前快照。
+
+## 「OfficeLab 新增数据需求与统计口径」支持情况
+
+| 模块                    | 判定           | 依据与缺口                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. 国家/地区            | 不支持         | 产品库与协同库都没有保存 IP、国家或地区；`source_rate_events.source` 只是约一小时的限流 IP 桶，没有 `user_id`、没有历史，也没有 GeoIP 解析。需要为首访、注册、首次活跃落库国家/地区（或保存可解析的 IP 并接入 GeoIP）。                                                                                                                                                                                                                                              |
+| 2. 官网转化             | 不支持         | 官网首访、产品入口点击、带跳转标识的到达都属于官网侧数据，Workspace 产品库没有访客 ID、referral token、跳转标识或到达事件；也没有官网访客注册归因表。需要官网与产品共享访客标识并落库曝光、点击、到达和注册归因事件。                                                                                                                                                                                                                                                |
+| 3. 登录与注册           | 部分支持       | 已实现：`users.signup-methods` 可给出邮箱验证码、GitHub、Google 等方式的首次建号人数及占比。不支持：各方式发起人数、24 小时内成功人数及完成率、老账号主动登录人数。`email_login_codes` 只保留约一小时且没有 `user_id`；OAuth 与密码登录没有尝试/成功事件；`login_sessions` 不记录登录方式且过期会删除；`external_identities.updated_at` 只保存最后一次 OAuth 登录，无法还原按天次数。需要持久化登录尝试与成功事件（`user_id`、`method`、结果、时间、是否新建账号）。 |
+| 4. 新建文件             | 不支持完整漏斗 | 没有"选定类型"事件；没有完整打开事件历史，`recent_resources` 只保存每个用户对每个文件的最后打开时间，会被后续打开覆盖，无法还原"创建后 30 分钟内打开同一文件"；因此无法计算各步流失率和完整完成率。创建成功和本人保存编辑有数据，但不能替代中间步骤。需要持久化每一步事件（类型选择、创建成功、打开、保存成功）及关联的文件 ID。                                                                                                                                     |
+| 5. 上传文件             | 不支持完整漏斗 | 没有"点击上传"事件，`blob_upload_sessions.created_at` 是服务端上传会话创建时间，不等价于用户点击上传；没有打开事件；没有上传批次 ID，无法判断"同批至少一份"；因此无法计算各步流失率和完成率。需要上传批次 ID、点击/会话事件和打开事件。                                                                                                                                                                                                                              |
+| 6. 编辑行为             | 支持           | 已实现 `edits.first-24h`、`edits.repeat-7d`、`edits.users-7d`。详见上文"编辑行为"和"7 个完整自然日编辑人数"。                                                                                                                                                                                                                                                                                                                                                        |
+| 7. 文件使用             | 不支持         | 没有打开事件历史，只有 `recent_resources.last_opened_at`；没有前台活跃时长、切后台/空闲 60 秒、当日累计 10 秒的心跳或会话事件；也没有"编辑会话"的边界记录。需要持久化打开事件和前台会话心跳（`user_id`、`resource_id`、`active_ms`、起止时间）。文件类型可从 `univer_resources.unit_type` / `blob_resources.media_type` 取得，但 `resources` 没有显式的"新建 vs 上传"来源字段，导入/转换文件的归类也需要产品定义。                                                   |
+| 8. 活跃用户 DAU/WAU/MAU | 不支持原口径   | 活跃定义包含"单个文件当日有效前台使用满 10 秒"，该事件不存在。新建成功、上传成功、有效编辑三类有数据，但只据此统计会低估，不是原口径。需要持久化前台使用时长或每日 10 秒达标事件后，才能按去重用户计算 DAU/WAU/MAU。                                                                                                                                                                                                                                                 |
+| 9. 用户留存 D1/D7/D30   | 不支持原口径   | 依赖模块 8 的完整活跃定义，缺少 10 秒前台使用事件，只能得到偏低值；观察期未满的队列还需要观察标记。需要同一套前台使用事件。                                                                                                                                                                                                                                                                                                                                          |
+| 10. Agent 使用人数      | 不支持         | 产品库只有 `agents` 账号表（`owner_user_id`、`last_active_at` 等），`last_active_at` 是 Agent 认证成功时间，不是用户主动发起的 Agent 请求；没有"用户主动发起且服务端已受理"的请求/会话记录，无法区分主动发起与自动调用，也无法按发起账号去重。需要持久化 Agent 请求或会话（发起 `user_id`、受理状态、时间）。                                                                                                                                                        |
+
+统一规则中的"排除内部、测试和机器人账号"目前只能做到排除 `users.kind = 'agent'`；
+产品库没有内部/测试账号标记，无法可靠排除内部或测试的人类账号，需要 `users` 增加标记列
+或维护可查询的名单。新指标的比例都同时返回分子和分母；`observing` 为 `true` 表示观察期
+未满，应标注"观察中"。
 
 ## 配置
 
@@ -138,6 +206,10 @@ DATABASE_FILE="$PWD/apps/workspace/.data/univer-workspace.sqlite" \
 curl 'http://127.0.0.1:3030/metrics-api/users/registrations?from=2026-01-01&to=2026-01-31'
 curl 'http://127.0.0.1:3030/metrics-api/documents/created?from=2026-01-01&to=2026-01-31'
 curl 'http://127.0.0.1:3030/metrics-api/users/activation?from=2026-01-01&to=2026-01-31&windowDays=7'
+curl 'http://127.0.0.1:3030/metrics-api/users/signup-methods?from=2026-01-01&to=2026-01-31'
+curl 'http://127.0.0.1:3030/metrics-api/edits/first-24h?from=2026-01-01&to=2026-01-31'
+curl 'http://127.0.0.1:3030/metrics-api/edits/repeat-7d?from=2026-01-01&to=2026-01-31'
+curl 'http://127.0.0.1:3030/metrics-api/edits/users-7d?from=2026-01-01&to=2026-01-31'
 ```
 
 ## 镜像

@@ -4,9 +4,12 @@ import type {
   ActivationEvent,
   ActivationUser,
   DailyCount,
+  EditEvent,
   MetricKey,
+  SignupRecord,
   TimeRange,
 } from "./metrics.js";
+import { classifySignupMethod } from "./metrics.js";
 import type { MetricsStore, OpenMetricsStoreOptions } from "./store.js";
 
 const SQL: Record<MetricKey, string> = {
@@ -59,6 +62,48 @@ const WORKTREE_CHANGESETS_SQL = `
   WHERE created_at_ms >= $1 AND created_at_ms < $2
 `;
 
+const SIGNUP_RECORDS_SQL = `
+  SELECT
+    users.id AS user_id,
+    users.created_at,
+    users.email,
+    EXISTS (
+      SELECT 1
+      FROM password_credentials
+      WHERE password_credentials.user_id = users.id
+        AND password_credentials.created_at = users.created_at
+    ) AS password_at_creation,
+    (
+      SELECT external_identities.provider
+      FROM external_identities
+      WHERE external_identities.user_id = users.id
+        AND external_identities.created_at = users.created_at
+      ORDER BY external_identities.provider
+      LIMIT 1
+    ) AS creation_provider
+  FROM users
+  WHERE users.kind = 'human' AND users.created_at >= $1 AND users.created_at < $2
+  ORDER BY users.created_at, users.id
+`;
+
+const EDIT_EVENTS_SQL = `
+  SELECT operations.actor_user_id AS user_id, operations.created_at AS at
+  FROM operations
+  JOIN users ON users.id = operations.actor_user_id AND users.kind = 'human'
+  WHERE operations.kind = 'replace_blob_content' AND operations.state = 'completed'
+    AND operations.created_at >= $1 AND operations.created_at < $2
+  UNION ALL
+  SELECT history_records.user_id, history_records.created_at_ms AS at
+  FROM collaboration.history_records AS history_records
+  JOIN users ON users.id = history_records.user_id AND users.kind = 'human'
+  WHERE history_records.start_revision > 1
+    AND history_records.created_at_ms >= $1 AND history_records.created_at_ms < $2
+`;
+
+const NON_HUMAN_USERS_SQL = `
+  SELECT id FROM users WHERE kind <> 'human'
+`;
+
 export function openPostgresMetricsStore(
   connectionString: string,
   options: OpenMetricsStoreOptions = {},
@@ -108,6 +153,47 @@ export function openPostgresMetricsStore(
       for (const row of worktree.rows) {
         const userId = worktreeChangesetAuthor(row.payload);
         if (userId !== undefined) {
+          events.push({ userId, at: Number(row.at) });
+        }
+      }
+      return events;
+    },
+    async signupRecords(range: TimeRange): Promise<readonly SignupRecord[]> {
+      const result = await pool.query<{
+        readonly user_id: string;
+        readonly created_at: string | number;
+        readonly email: string | null;
+        readonly password_at_creation: boolean;
+        readonly creation_provider: string | null;
+      }>(SIGNUP_RECORDS_SQL, [range.from, range.to]);
+      return result.rows.map((row) => ({
+        userId: row.user_id,
+        registeredAt: Number(row.created_at),
+        method: classifySignupMethod({
+          passwordAtCreation: row.password_at_creation,
+          creationProvider: row.creation_provider,
+          email: row.email,
+        }),
+      }));
+    },
+    async editEvents(range: TimeRange): Promise<readonly EditEvent[]> {
+      const events: EditEvent[] = [];
+      const result = await pool.query<{
+        readonly user_id: string;
+        readonly at: string | number;
+      }>(EDIT_EVENTS_SQL, [range.from, range.to]);
+      for (const row of result.rows) {
+        events.push({ userId: row.user_id, at: Number(row.at) });
+      }
+      const nonHuman = await pool.query<{ readonly id: string }>(NON_HUMAN_USERS_SQL);
+      const nonHumanIds = new Set(nonHuman.rows.map((row) => row.id));
+      const worktree = await pool.query<{
+        readonly at: string | number;
+        readonly payload: Uint8Array;
+      }>(WORKTREE_CHANGESETS_SQL, [range.from, range.to]);
+      for (const row of worktree.rows) {
+        const userId = worktreeChangesetAuthor(row.payload);
+        if (userId !== undefined && !nonHumanIds.has(userId)) {
           events.push({ userId, at: Number(row.at) });
         }
       }

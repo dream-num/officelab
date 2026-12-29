@@ -23,6 +23,123 @@ export const ACTIVATION_METRIC = {
     "Daily share of new human user registrations that created or edited a file within the activation window.",
 } as const;
 
+export const SIGNUP_METHODS_METRIC = {
+  name: "users.signup-methods",
+  path: "/metrics-api/users/signup-methods",
+  description:
+    "Daily count and share of new human accounts by the method that created the account (email code, GitHub, Google, password, Discord, or unknown). It counts account creation only; signing in to an existing account with another method is not a new account.",
+} as const;
+
+export const FIRST_EDIT_METRIC = {
+  name: "edits.first-24h",
+  path: "/metrics-api/edits/first-24h",
+  description:
+    "Daily share of new human users who saved an effective edit within 24 hours after registration.",
+} as const;
+
+export const REPEAT_EDIT_METRIC = {
+  name: "edits.repeat-7d",
+  path: "/metrics-api/edits/repeat-7d",
+  description:
+    "Daily share of the first-24h editors who edited again on UTC days 1 through 7 after their first edit day.",
+} as const;
+
+export const EDIT_USERS_METRIC = {
+  name: "edits.users-7d",
+  path: "/metrics-api/edits/users-7d",
+  description:
+    "Distinct human users with an effective edit during the 7 complete UTC days ending on each bucket date.",
+} as const;
+
+export const EDIT_USERS_WINDOW_DAYS = 7;
+
+export const SIGNUP_METHODS = [
+  "email",
+  "github",
+  "google",
+  "password",
+  "discord",
+  "unknown",
+] as const;
+
+export type SignupMethod = (typeof SIGNUP_METHODS)[number];
+
+export interface SignupRecord {
+  readonly userId: string;
+  readonly registeredAt: number;
+  readonly method: SignupMethod;
+}
+
+export interface SignupMethodShare {
+  readonly count: number;
+  readonly share: number | null;
+}
+
+export type SignupMethodShares = Readonly<Record<SignupMethod, SignupMethodShare>>;
+
+export interface SignupMethodBucket {
+  readonly date: string;
+  readonly total: number;
+  readonly methods: SignupMethodShares;
+}
+
+export interface SignupMethodsResult {
+  readonly total: number;
+  readonly methods: SignupMethodShares;
+  readonly buckets: readonly SignupMethodBucket[];
+}
+
+export interface EditEvent {
+  readonly userId: string;
+  readonly at: number;
+}
+
+export interface FirstEditBucket {
+  readonly date: string;
+  readonly registeredUsers: number;
+  readonly editedWithin24h: number;
+  readonly rate: number | null;
+  readonly observing: boolean;
+}
+
+export interface FirstEditResult {
+  readonly registeredUsers: number;
+  readonly editedWithin24h: number;
+  readonly rate: number | null;
+  readonly observing: boolean;
+  readonly buckets: readonly FirstEditBucket[];
+}
+
+export interface RepeatEditBucket {
+  readonly date: string;
+  readonly first24hEditors: number;
+  readonly reEditedOnDays1To7: number;
+  readonly rate: number | null;
+  readonly observing: boolean;
+}
+
+export interface RepeatEditResult {
+  readonly first24hEditors: number;
+  readonly reEditedOnDays1To7: number;
+  readonly rate: number | null;
+  readonly observing: boolean;
+  readonly buckets: readonly RepeatEditBucket[];
+}
+
+export interface EditUsersBucket {
+  readonly date: string;
+  readonly users: number;
+  readonly observing: boolean;
+}
+
+export interface EditUsersResult {
+  readonly latestUsers: number;
+  readonly latestWindowStart: string;
+  readonly latestWindowEnd: string;
+  readonly observing: boolean;
+  readonly buckets: readonly EditUsersBucket[];
+}
+
 export interface TimeRange {
   readonly from: number;
   readonly to: number;
@@ -98,6 +215,25 @@ export function parseActivationWindow(query: Record<string, unknown>): number {
 export function activationActivityRange(range: TimeRange, windowDays: number): TimeRange {
   const lastDay = Math.floor((range.to - 1) / DAY_MS);
   return { from: range.from, to: (lastDay + windowDays) * DAY_MS };
+}
+
+export function firstEditActivityRange(range: TimeRange): TimeRange {
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  return { from: range.from, to: (lastDay + 2) * DAY_MS };
+}
+
+export function repeatEditActivityRange(range: TimeRange): TimeRange {
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  return { from: range.from, to: (lastDay + 9) * DAY_MS };
+}
+
+export function editUsersActivityRange(range: TimeRange, windowDays: number): TimeRange {
+  const firstDay = Math.floor(range.from / DAY_MS);
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  return {
+    from: (firstDay - (windowDays - 1)) * DAY_MS,
+    to: (lastDay + 1) * DAY_MS,
+  };
 }
 
 function queryValue(query: Record<string, unknown>, name: string): string {
@@ -227,6 +363,260 @@ export function buildActivationResult(
     activationRate: totalNewUsers === 0 ? null : totalActivatedUsers / totalNewUsers,
     buckets,
   };
+}
+
+export function classifySignupMethod(input: {
+  readonly passwordAtCreation: boolean;
+  readonly creationProvider: string | null;
+  readonly email: string | null;
+}): SignupMethod {
+  if (input.passwordAtCreation) return "password";
+  if (
+    input.creationProvider === "github" ||
+    input.creationProvider === "google" ||
+    input.creationProvider === "discord"
+  ) {
+    return input.creationProvider;
+  }
+  if (input.email !== null) return "email";
+  return "unknown";
+}
+
+export function buildSignupMethodsResult(
+  range: TimeRange,
+  records: readonly SignupRecord[],
+): SignupMethodsResult {
+  const firstDay = Math.floor(range.from / DAY_MS);
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  const countsByDay = new Map<number, Record<SignupMethod, number>>();
+  const totalCounts = emptySignupMethodCounts();
+  let total = 0;
+  for (const record of records) {
+    if (record.registeredAt < range.from || record.registeredAt >= range.to) continue;
+    const day = Math.floor(record.registeredAt / DAY_MS);
+    let counts = countsByDay.get(day);
+    if (counts === undefined) {
+      counts = emptySignupMethodCounts();
+      countsByDay.set(day, counts);
+    }
+    counts[record.method]++;
+    totalCounts[record.method]++;
+    total++;
+  }
+  const buckets: SignupMethodBucket[] = [];
+  for (let day = firstDay; day <= lastDay; day++) {
+    const counts = countsByDay.get(day) ?? emptySignupMethodCounts();
+    const dayTotal = signupMethodTotal(counts);
+    buckets.push({
+      date: isoDate(day),
+      total: dayTotal,
+      methods: signupMethodShares(counts, dayTotal),
+    });
+  }
+  return {
+    total,
+    methods: signupMethodShares(totalCounts, total),
+    buckets,
+  };
+}
+
+export function buildFirstEditResult(
+  range: TimeRange,
+  users: readonly ActivationUser[],
+  events: readonly EditEvent[],
+  now: number,
+): FirstEditResult {
+  const firstDay = Math.floor(range.from / DAY_MS);
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  const usersByDay = groupUsersByRegistrationDay(range, users);
+  const timestampsByUser = groupEditEventTimes(events);
+  const buckets: FirstEditBucket[] = [];
+  let totalUsers = 0;
+  let totalEdited = 0;
+  let observing = false;
+  for (let day = firstDay; day <= lastDay; day++) {
+    const cohort = usersByDay.get(day) ?? [];
+    let editedWithin24h = 0;
+    let dayObserving = false;
+    for (const user of cohort) {
+      if (user.registeredAt + DAY_MS > now) dayObserving = true;
+      const firstEdit = firstAtOrAfter(timestampsByUser.get(user.userId), user.registeredAt);
+      if (firstEdit !== undefined && firstEdit < user.registeredAt + DAY_MS) editedWithin24h++;
+    }
+    const registeredUsers = cohort.length;
+    totalUsers += registeredUsers;
+    totalEdited += editedWithin24h;
+    observing ||= dayObserving;
+    buckets.push({
+      date: isoDate(day),
+      registeredUsers,
+      editedWithin24h,
+      rate: ratio(editedWithin24h, registeredUsers),
+      observing: dayObserving,
+    });
+  }
+  return {
+    registeredUsers: totalUsers,
+    editedWithin24h: totalEdited,
+    rate: ratio(totalEdited, totalUsers),
+    observing,
+    buckets,
+  };
+}
+
+export function buildRepeatEditResult(
+  range: TimeRange,
+  users: readonly ActivationUser[],
+  events: readonly EditEvent[],
+  now: number,
+): RepeatEditResult {
+  const firstDay = Math.floor(range.from / DAY_MS);
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  const usersByDay = groupUsersByRegistrationDay(range, users);
+  const timestampsByUser = groupEditEventTimes(events);
+  const buckets: RepeatEditBucket[] = [];
+  let totalEditors = 0;
+  let totalRepeated = 0;
+  let observing = false;
+  for (let day = firstDay; day <= lastDay; day++) {
+    const cohort = usersByDay.get(day) ?? [];
+    let first24hEditors = 0;
+    let reEdited = 0;
+    let dayObserving = false;
+    for (const user of cohort) {
+      if (user.registeredAt + DAY_MS > now) dayObserving = true;
+      const timestamps = timestampsByUser.get(user.userId);
+      const firstEdit = firstAtOrAfter(timestamps, user.registeredAt);
+      if (firstEdit === undefined || firstEdit >= user.registeredAt + DAY_MS) continue;
+      first24hEditors++;
+      const firstEditDay = Math.floor(firstEdit / DAY_MS);
+      const reEditWindowStart = (firstEditDay + 1) * DAY_MS;
+      const reEditWindowEnd = (firstEditDay + 8) * DAY_MS;
+      if (reEditWindowEnd > now) dayObserving = true;
+      const repeatEdit = firstAtOrAfter(timestamps, reEditWindowStart);
+      if (repeatEdit !== undefined && repeatEdit < reEditWindowEnd) reEdited++;
+    }
+    totalEditors += first24hEditors;
+    totalRepeated += reEdited;
+    observing ||= dayObserving;
+    buckets.push({
+      date: isoDate(day),
+      first24hEditors,
+      reEditedOnDays1To7: reEdited,
+      rate: ratio(reEdited, first24hEditors),
+      observing: dayObserving,
+    });
+  }
+  return {
+    first24hEditors: totalEditors,
+    reEditedOnDays1To7: totalRepeated,
+    rate: ratio(totalRepeated, totalEditors),
+    observing,
+    buckets,
+  };
+}
+
+export function buildEditUsersResult(
+  range: TimeRange,
+  windowDays: number,
+  events: readonly EditEvent[],
+  now: number,
+): EditUsersResult {
+  const firstDay = Math.floor(range.from / DAY_MS);
+  const lastDay = Math.floor((range.to - 1) / DAY_MS);
+  const usersByDay = new Map<number, Set<string>>();
+  for (const event of events) {
+    const day = Math.floor(event.at / DAY_MS);
+    let users = usersByDay.get(day);
+    if (users === undefined) {
+      users = new Set();
+      usersByDay.set(day, users);
+    }
+    users.add(event.userId);
+  }
+  const buckets: EditUsersBucket[] = [];
+  let latestUsers = 0;
+  let latestObserving = false;
+  for (let day = firstDay; day <= lastDay; day++) {
+    const users = new Set<string>();
+    for (let offset = 0; offset < windowDays; offset++) {
+      for (const userId of usersByDay.get(day - offset) ?? []) users.add(userId);
+    }
+    const observing = (day + 1) * DAY_MS > now;
+    if (day === lastDay) {
+      latestUsers = users.size;
+      latestObserving = observing;
+    }
+    buckets.push({ date: isoDate(day), users: users.size, observing });
+  }
+  return {
+    latestUsers,
+    latestWindowStart: isoDate(lastDay - windowDays + 1),
+    latestWindowEnd: isoDate(lastDay),
+    observing: latestObserving,
+    buckets,
+  };
+}
+
+function emptySignupMethodCounts(): Record<SignupMethod, number> {
+  return { email: 0, github: 0, google: 0, password: 0, discord: 0, unknown: 0 };
+}
+
+function signupMethodTotal(counts: Readonly<Record<SignupMethod, number>>): number {
+  let total = 0;
+  for (const method of SIGNUP_METHODS) total += counts[method];
+  return total;
+}
+
+function signupMethodShares(
+  counts: Readonly<Record<SignupMethod, number>>,
+  total: number,
+): SignupMethodShares {
+  const empty = signupMethodTotal(counts) === 0;
+  const shares = {} as Record<SignupMethod, SignupMethodShare>;
+  for (const method of SIGNUP_METHODS) {
+    shares[method] = {
+      count: counts[method],
+      share: empty ? null : counts[method] / total,
+    };
+  }
+  return shares;
+}
+
+function groupUsersByRegistrationDay(
+  range: TimeRange,
+  users: readonly ActivationUser[],
+): Map<number, ActivationUser[]> {
+  const usersByDay = new Map<number, ActivationUser[]>();
+  for (const user of users) {
+    if (user.registeredAt < range.from || user.registeredAt >= range.to) continue;
+    const day = Math.floor(user.registeredAt / DAY_MS);
+    const bucket = usersByDay.get(day);
+    if (bucket) bucket.push(user);
+    else usersByDay.set(day, [user]);
+  }
+  return usersByDay;
+}
+
+function groupEditEventTimes(events: readonly EditEvent[]): Map<string, number[]> {
+  const timestampsByUser = new Map<string, number[]>();
+  for (const event of events) {
+    const timestamps = timestampsByUser.get(event.userId);
+    if (timestamps) timestamps.push(event.at);
+    else timestampsByUser.set(event.userId, [event.at]);
+  }
+  for (const timestamps of timestampsByUser.values()) {
+    timestamps.sort((left, right) => left - right);
+  }
+  return timestampsByUser;
+}
+
+function ratio(numerator: number, denominator: number): number | null {
+  return denominator === 0 ? null : numerator / denominator;
+}
+
+function isoDate(day: number): string {
+  return new Date(day * DAY_MS).toISOString().slice(0, 10);
 }
 
 function firstAtOrAfter(timestamps: readonly number[] | undefined, at: number): number | undefined {

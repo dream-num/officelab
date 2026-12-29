@@ -2,7 +2,9 @@ import type {
   ActivationEvent,
   ActivationUser,
   DailyCount,
+  EditEvent,
   MetricKey,
+  SignupRecord,
   TimeRange,
 } from "./metrics.js";
 import type { MetricsDatabaseConfig } from "./config.js";
@@ -13,6 +15,8 @@ export interface MetricsStore {
   dailyCounts(metric: MetricKey, range: TimeRange): Promise<readonly DailyCount[]>;
   newUsers(range: TimeRange): Promise<readonly ActivationUser[]>;
   activationEvents(range: TimeRange): Promise<readonly ActivationEvent[]>;
+  signupRecords(range: TimeRange): Promise<readonly SignupRecord[]>;
+  editEvents(range: TimeRange): Promise<readonly EditEvent[]>;
   check(): Promise<void>;
   close(): Promise<void>;
 }

@@ -26,7 +26,19 @@ function createFixture(): Fixture {
       CREATE TABLE users (
         id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        email TEXT
+      );
+      CREATE TABLE password_credentials (
+        user_id TEXT PRIMARY KEY,
         created_at INTEGER NOT NULL
+      );
+      CREATE TABLE external_identities (
+        provider TEXT NOT NULL,
+        provider_subject TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (provider, provider_subject)
       );
       CREATE TABLE nodes (
         id TEXT PRIMARY KEY,
@@ -302,6 +314,30 @@ describe("metrics API", () => {
               path: "/metrics-api/users/activation",
               description:
                 "Daily share of new human user registrations that created or edited a file within the activation window.",
+            },
+            {
+              metric: "users.signup-methods",
+              path: "/metrics-api/users/signup-methods",
+              description:
+                "Daily count and share of new human accounts by the method that created the account (email code, GitHub, Google, password, Discord, or unknown). It counts account creation only; signing in to an existing account with another method is not a new account.",
+            },
+            {
+              metric: "edits.first-24h",
+              path: "/metrics-api/edits/first-24h",
+              description:
+                "Daily share of new human users who saved an effective edit within 24 hours after registration.",
+            },
+            {
+              metric: "edits.repeat-7d",
+              path: "/metrics-api/edits/repeat-7d",
+              description:
+                "Daily share of the first-24h editors who edited again on UTC days 1 through 7 after their first edit day.",
+            },
+            {
+              metric: "edits.users-7d",
+              path: "/metrics-api/edits/users-7d",
+              description:
+                "Distinct human users with an effective edit during the 7 complete UTC days ending on each bucket date.",
             },
           ],
         });
