@@ -1020,8 +1020,12 @@ V37→V38 appends nullable `country_code` (ISO 3166-1 alpha-2) and `region_code`
 columns to `users`; it changes no existing row and copies no data. On PostgreSQL the same step moves
 `workspace_product_schema` from version 17 to 18 and appends the same two columns. The values come from the
 `CloudFront-Viewer-Country` and `CloudFront-Viewer-Country-Region` request headers; the CloudFront origin
-request policy must forward them. Missing, `XX`, or malformed values stay `NULL`, and later sign-ins do not
-overwrite the values captured at creation.
+request policy must forward them. When they are missing, `XX`, or malformed, the first IPv4 address in
+`X-Forwarded-For` (or Express `request.ip` when that header is absent) is resolved with `ip3country` using
+IP2Location LITE data; that fallback fills only `country_code` and leaves `region_code` `NULL`, and IPv6 is
+not resolved. `X-Forwarded-For` must come from a trusted entry that overwrites or appends it. Later sign-ins do
+not overwrite the values captured at creation. This product includes IP2Location LITE data available from
+https://lite.ip2location.com.
 
 Stop every old instance, start one V38 instance, and wait for its backup, migration and health checks before
 restoring service. Back up PostgreSQL before the upgrade. Failed migration rolls back; successful restarts do not

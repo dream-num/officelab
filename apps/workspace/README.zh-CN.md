@@ -138,7 +138,7 @@ UNIVER_LICENSE_KEY=<licenseKey.txt 的内容>
 
 停旧实例、备份和回退步骤见[SQLite 升级与恢复](docs/storage-migration.zh-CN.md#sqlite-升级与恢复)。
 
-当前产品数据库版本为 V38。V37→V38 给 `users` 追加可空的 `country_code` 与 `region_code`，记录建号时的网络国家/地区，不改写已有行；PostgreSQL 产品 schema 对应从版本 17 升级到版本 18。国家/地区来自需要入口转发的 `CloudFront-Viewer-Country` 与 `CloudFront-Viewer-Country-Region` 请求头，缺失或无效时为 `NULL`，后续登录不覆盖建号时的值。
+当前产品数据库版本为 V38。V37→V38 给 `users` 追加可空的 `country_code` 与 `region_code`，记录建号时的网络国家/地区，不改写已有行；PostgreSQL 产品 schema 对应从版本 17 升级到版本 18。国家/地区优先来自需要入口转发的 `CloudFront-Viewer-Country` 与 `CloudFront-Viewer-Country-Region` 请求头；缺失或无效时用 `X-Forwarded-For` 的第一个 IPv4 地址（没有该头时用 Express `request.ip`）经 `ip3country` 解析国家码，`region_code` 为 `NULL`，IPv6 不兜底，后续登录不覆盖建号时的值。本产品包含可从 https://lite.ip2location.com 获取的 IP2Location LITE 数据。
 
 将 `univer-workspace-cli` 升级到按 `owner/slug` 寻址仓库的版本前，先部署新版 Workspace 服务端。
 

@@ -229,7 +229,9 @@ Pro SDK dependencies, and artifact delivery retain their separately defined poli
 - Product V38 (PostgreSQL product schema version 18) appends nullable `country_code` and `region_code` to
   `users` through a backed-up V37 → V38 startup migration that backfills nothing. The columns hold the country
   (ISO 3166-1 alpha-2) and first-level region (ISO 3166-2 subdivision) from the CloudFront Viewer Location headers
-  at account creation; missing or malformed values stay `NULL`, and later sign-ins do not overwrite them.
+  at account creation; when those headers are missing or invalid, the first IPv4 address in `X-Forwarded-For`
+  (or `request.ip`) is resolved with `ip3country` for the country only. Missing or malformed values stay `NULL`,
+  and later sign-ins do not overwrite them. The build includes IP2Location LITE data via `ip3country`.
 - Login sessions, password hashes, verified Email addresses, Email verification-code hashes, stable GitHub and Discord user identifiers, account country/region, ACLs (including Unit content edit protection collaborators and policies), personal access token and OAuth grant hashes, sharing state, agent records, abuse reports, per-source rate limit events, sign-in code hashes, and user-authored
   content are protected application data. Access tokens from external OAuth identity providers are used only during
   sign-in and account linking and are not persisted.

@@ -100,9 +100,12 @@ User、`users.email`、Personal Space 与 Session 在同一事务中创建。已
 
 `country_code` 与 `region_code`（V38，均可空）记录账号创建时的网络位置：`country_code` 是
 ISO 3166-1 alpha-2 国家代码，`region_code` 是同一国家的一级行政区代码（ISO 3166-2 的分区部分，
-最多 3 个字母数字）。值来自 CloudFront 的 `CloudFront-Viewer-Country` 与
-`CloudFront-Viewer-Country-Region` 请求头，只在建号时写入；入口未转发或值无效时保持 `NULL`。
-已存在的账号不回填，后续登录不覆盖。`users` 的读取与 Session/Profile JSON 会带出这两个字段。
+最多 3 个字母数字）。值优先来自 CloudFront 的 `CloudFront-Viewer-Country` 与
+`CloudFront-Viewer-Country-Region` 请求头。请求头缺失、为 `XX` 或格式无效时，取
+`X-Forwarded-For` 的第一个 IPv4 地址（没有该头时取 Express `request.ip`），用
+`ip3country`（IP2Location LITE 数据）解析国家码，此时 `region_code` 为 `NULL`；IPv6
+不做 IP 兜底。只在建号时写入，仍无法判断时保持 `NULL`。已存在的账号不回填，后续登录不覆盖。
+`users` 的读取与 Session/Profile JSON 会带出这两个字段。
 
 `display_name` 对所有打开该 User 共享文件的人可见，人和 agent 的每一次写入都经过同一条显示名规则（`server/src/modules/identity/display-name.ts`），规则在任何匹配之前先限定输入长度。控制字符、行与段分隔符、U+2800 和 U+1D159 变为空格；双向控制、韩文填充符等默认可忽略码位、前置连接符号（如 U+0600 阿拉伯数字符号）以外的格式字符、未配对代理项与 U+FFFD 被删除。两个字符之间的零宽连接符与零宽非连接符、紧跟 virama 的零宽连接符、紧跟字符的变体选择符和 RGI 地区旗帜（英格兰、苏格兰、威尔士）的标签字符保留，其它标签字符被删除，因此 emoji、波斯文和印度系文字的名字逐字节不变。连续空白合并为一个空格并去除首尾空白。长度按 Unicode 码位计算。用户亲自输入的名字（密码注册、修改资料）超过 100 个码位、没有可见字符（只有空白、组合附加符、U+FFFC 或私用区字符）或含邮箱地址时返回 400，由本人改正，而不是被悄悄改成别的名字。邮箱地址指 `local@domain.tld`，也包括 `@` 之后或两侧带空格、连续的 `@`、以 U+FF20 或 U+FE6B 代替 `@`、以 U+2024、U+3002、U+FE52、U+FF0E 或 U+FF61 代替点、`mailto:` 前缀和不可见的本地部分（只在 `@` 之前带空格的 `Team @acme.io` 是 handle）；`alice [at] example.com`、`alice(at)example.com` 与 `alice@example` 不在识别范围内。来自 GitHub、Google、Discord、Discord Bot、邮箱登录、agent 标签和 OAuth 客户端名的派生名字没有人当场改正，因此不拒绝：邮箱地址只保留本地部分，超长时按完整字素截断，没有可见字符时依次回退为同样经过规则的 Provider 用户名、`Workspace User` 或 `agent`。Google 未提供姓名时取邮箱本地部分。
 
@@ -1384,9 +1387,13 @@ V37 → V38 给 `users` 末尾追加两个可空列：
 
 迁移只追加列，不复制或改写任何行；已有账号两列均为 `NULL`。PostgreSQL 产品 schema 对应从版本 17
 升级到版本 18，追加同样的两列。CloudFront 需要在 Origin Request Policy 中转发
-`CloudFront-Viewer-Country` 与 `CloudFront-Viewer-Country-Region`；缺失、`XX` 或格式无效时保持
-`NULL`，不按其他规则猜测。国家/地区只在建号时写入，后续登录不覆盖。登录或注册时读取这两个头的
-代码在 `server/src/modules/identity/viewer-location.ts`。
+`CloudFront-Viewer-Country` 与 `CloudFront-Viewer-Country-Region`；缺失、`XX` 或格式无效时，
+从 `X-Forwarded-For` 的第一个 IPv4 地址（没有该头时用 Express `request.ip`）经
+`ip3country` 的 IP2Location LITE 数据解析国家码，`region_code` 保持 `NULL`。`X-Forwarded-For`
+只应在受信任的入口之后使用；直接暴露给客户端的部署要依赖入口覆写该头，避免客户端伪造。
+IPv6 不做 IP 兜底。国家/地区只在建号时写入，后续登录不覆盖。相关代码在
+`server/src/modules/identity/viewer-location.ts`。产品包含可从 https://lite.ip2location.com
+获取的 IP2Location LITE 数据。
 
 SQLite 沿用一致性备份、版本化迁移、指纹、外键和完整性校验，失败事务回滚至 V37，备份保留，启动失败。
 升级前停旧实例，启动单个 V38 实例完成迁移后再恢复服务；重启不重复迁移或备份。V37 的代码拒绝打开

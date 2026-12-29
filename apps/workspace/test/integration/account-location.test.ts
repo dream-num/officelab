@@ -119,4 +119,32 @@ describe("account network location", () => {
       regionCode: null,
     });
   });
+
+  it("falls back to the client IP from X-Forwarded-For when the viewer headers are absent", async () => {
+    const origin = await start();
+    const response = await register(origin, "ip-located", {
+      "x-forwarded-for": "8.8.8.8, 10.0.0.1",
+    });
+    expect(response.status).toBe(201);
+    const view = (await response.json()) as {
+      user: { id: string; countryCode: string | null; regionCode: string | null };
+    };
+    expect(view.user).toMatchObject({ countryCode: "US", regionCode: null });
+    expect(
+      application!.database.connection
+        .prepare("SELECT country_code, region_code FROM users WHERE id = ?")
+        .get(view.user.id),
+    ).toEqual({ country_code: "US", region_code: null });
+
+    const headed = await register(origin, "header-located", {
+      "cloudfront-viewer-country": "JP",
+      "cloudfront-viewer-country-region": "13",
+      "x-forwarded-for": "8.8.8.8",
+    });
+    expect(headed.status).toBe(201);
+    expect(((await headed.json()) as { user: unknown }).user).toMatchObject({
+      countryCode: "JP",
+      regionCode: "13",
+    });
+  });
 });
