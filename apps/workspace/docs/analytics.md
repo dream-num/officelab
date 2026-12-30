@@ -15,9 +15,9 @@
 
 | 变量                             | 位置                                                                 | 说明                                                          |
 | -------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `VITE_POSTHOG_KEY`               | Web 构建期（Docker build-arg，CI 取 GitHub secret `POSTHOG_KEY`）    | 浏览器 project key；未设置时 Web 端全部 no-op                 |
-| `VITE_POSTHOG_HOST`              | Web 构建期（Docker build-arg，CI 取 GitHub variable `POSTHOG_HOST`） | 默认 `https://us.i.posthog.com`                               |
-| `VITE_POSTHOG_EXCLUDED_USER_IDS` | Web 构建期（CI 取 GitHub variable `POSTHOG_EXCLUDED_USER_IDS`）      | 逗号分隔的内部/测试账号 user id，前端命中后不上报             |
+| `VITE_POSTHOG_KEY`               | Web 构建期（Docker build-arg，由对应部署构建环境的 GitHub secret `POSTHOG_KEY` 传入） | 浏览器 project key；未设置时 Web 端全部 no-op                 |
+| `VITE_POSTHOG_HOST`              | Web 构建期（Docker build-arg，由对应部署构建环境的 GitHub variable `POSTHOG_HOST` 传入） | 默认 `https://us.i.posthog.com`                               |
+| `VITE_POSTHOG_EXCLUDED_USER_IDS` | Web 构建期（由对应部署构建环境的 GitHub variable `POSTHOG_EXCLUDED_USER_IDS` 传入） | 逗号分隔的内部/测试账号 user id，前端命中后不上报             |
 | `POSTHOG_API_KEY`                | Server 运行期（pod env）                                             | 未设置时 Server 端全部 no-op；不写进 CI workflow              |
 | `POSTHOG_HOST`                   | Server 运行期（pod env）                                             | 默认 `https://us.i.posthog.com`                               |
 | `POSTHOG_EXCLUDED_USER_IDS`      | Server 运行期                                                        | 逗号分隔的用户 id                                             |

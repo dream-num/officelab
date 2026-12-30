@@ -110,9 +110,11 @@ Pro SDK dependencies, and artifact delivery retain their separately defined poli
   `enroll` and `refresh` APIs and the shared License issuance policy consumed by Workspace for automatic
   local runtime licensing. Contract: derivative License protocol in univer-cloud.
 - [`dream-num/helm-chart-private`](https://github.com/dream-num/helm-chart-private) — receives deployment handoff
-  events for Workspace container images. Contract: [deployment workflow](.github/workflows/push.yml). It supplies
-  the server analytics environment (`POSTHOG_API_KEY`, `POSTHOG_HOST`, and optional `POSTHOG_EXCLUDED_*` in the
-  Workspace pod environment); the browser key is injected at image build time from the GitHub secret `POSTHOG_KEY`.
+  events for Workspace container images. Contract: [deployment workflow](.github/workflows/push.yml) and
+  [image build action](.github/actions/build-images/action.yml). It supplies the server analytics environment
+  (`POSTHOG_API_KEY`, `POSTHOG_HOST`, and optional `POSTHOG_EXCLUDED_*` in the Workspace pod environment); the
+  browser key is injected at image build time from the target build environment's GitHub secret `POSTHOG_KEY`
+  (with optional `POSTHOG_HOST` and `POSTHOG_EXCLUDED_USER_IDS` variables).
 - **PostHog** (external service) — receives explicit OfficeLab product analytics events from the Workspace
   Browser and Server, and OfficeLab page/CTA events from `univer.ai`. Both must use the same PostHog project.
   Events carry only first-party random identifiers, business ids, and non-sensitive flow properties; no file

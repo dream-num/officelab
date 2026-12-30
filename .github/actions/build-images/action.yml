@@ -1,0 +1,135 @@
+name: Build OfficeLab Images
+description: Checkout a verified main-ancestor commit or release tag of dream-num/officelab and build/push container images.
+
+inputs:
+  registry:
+    description: "Target container registry host"
+    required: true
+  registry_username:
+    description: "Container registry login username"
+    required: true
+  registry_password:
+    description: "Container registry login password"
+    required: true
+  release_tag:
+    description: "Optional existing stable Workspace release tag in vX.Y.Z form"
+    required: false
+    default: ""
+  commit_sha:
+    description: "Optional 40-char commit SHA on main (mutually exclusive with release_tag)"
+    required: false
+    default: ""
+  posthog_key:
+    description: "Optional PostHog browser write-only project key (VITE_POSTHOG_KEY)"
+    required: false
+    default: ""
+  posthog_host:
+    description: "Optional PostHog ingestion host (defaults to https://us.i.posthog.com)"
+    required: false
+    default: "https://us.i.posthog.com"
+  posthog_excluded_user_ids:
+    description: "Optional comma-separated internal/test user IDs excluded from browser analytics"
+    required: false
+    default: ""
+
+outputs:
+  image_tag:
+    description: "Resolved image tag pushed to registry"
+    value: ${{ steps.source.outputs.image_tag }}
+  commit_sha:
+    description: "Resolved 40-char commit SHA"
+    value: ${{ steps.source.outputs.commit_sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout dream-num/officelab
+      uses: actions/checkout@v7
+      with:
+        repository: dream-num/officelab
+        ref: main
+        fetch-depth: 0
+        fetch-tags: true
+        persist-credentials: false
+
+    - name: Resolve and verify deployment source
+      id: source
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.release_tag }}
+        COMMIT_SHA: ${{ inputs.commit_sha }}
+        POSTHOG_KEY: ${{ inputs.posthog_key }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$RELEASE_TAG" && -n "$COMMIT_SHA" ]]; then
+          echo "release_tag and commit_sha are mutually exclusive" >&2
+          exit 1
+        fi
+        MAIN_SHA="$(git rev-parse --verify HEAD^{commit})"
+        if [[ -n "$RELEASE_TAG" ]]; then
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "release_tag must use stable vX.Y.Z form" >&2; exit 1; }
+          TARGET_SHA="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+        elif [[ -n "$COMMIT_SHA" ]]; then
+          [[ "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "commit_sha must be a 40-character lowercase hex SHA" >&2; exit 1; }
+          TARGET_SHA="$(git rev-parse --verify "${COMMIT_SHA}^{commit}")"
+        else
+          TARGET_SHA="$MAIN_SHA"
+        fi
+        if [[ "$TARGET_SHA" != "$MAIN_SHA" ]]; then
+          git merge-base --is-ancestor "$TARGET_SHA" "$MAIN_SHA" || { echo "Target commit $TARGET_SHA must be an ancestor of main ($MAIN_SHA)" >&2; exit 1; }
+          git checkout --detach "$TARGET_SHA"
+        fi
+        HEAD_SHA="$(git rev-parse --verify HEAD^{commit})"
+        [[ -z "$POSTHOG_KEY" ]] && echo "::warning::VITE_POSTHOG_KEY is empty; browser PostHog analytics will be disabled in the built image."
+        echo "image_tag=${RELEASE_TAG:-sha-$HEAD_SHA}" >> "$GITHUB_OUTPUT"
+        echo "commit_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+    - name: Login to container registry
+      uses: docker/login-action@v4
+      with:
+        registry: ${{ inputs.registry }}
+        username: ${{ inputs.registry_username }}
+        password: ${{ inputs.registry_password }}
+
+    - name: Set up Docker Buildx
+      id: buildx
+      uses: docker/setup-buildx-action@v4
+      with:
+        driver-opts: network=host
+
+    - name: Build and push colla-workspace image
+      uses: docker/build-push-action@v7
+      with:
+        builder: ${{ steps.buildx.outputs.name }}
+        context: .
+        file: apps/workspace/Dockerfile
+        push: true
+        tags: ${{ inputs.registry }}/univer/colla-workspace:${{ steps.source.outputs.image_tag }}
+        build-args: |
+          VITE_POSTHOG_KEY=${{ inputs.posthog_key }}
+          VITE_POSTHOG_HOST=${{ inputs.posthog_host || 'https://us.i.posthog.com' }}
+          VITE_POSTHOG_EXCLUDED_USER_IDS=${{ inputs.posthog_excluded_user_ids }}
+        cache-from: type=gha,scope=officelab-workspace
+        cache-to: type=gha,mode=max,scope=officelab-workspace
+
+    - name: Build and push colla-workspace-metrics-api image
+      uses: docker/build-push-action@v7
+      with:
+        builder: ${{ steps.buildx.outputs.name }}
+        context: .
+        file: apps/metrics-api/Dockerfile
+        push: true
+        tags: ${{ inputs.registry }}/univer/colla-workspace-metrics-api:${{ steps.source.outputs.image_tag }}
+        cache-from: type=gha,scope=officelab-metrics-api
+        cache-to: type=gha,mode=max,scope=officelab-metrics-api
+
+    - name: Build and push colla-workspace-mcp image
+      uses: docker/build-push-action@v7
+      with:
+        builder: ${{ steps.buildx.outputs.name }}
+        context: .
+        file: apps/mcp/Dockerfile
+        push: true
+        tags: ${{ inputs.registry }}/univer/colla-workspace-mcp:${{ steps.source.outputs.image_tag }}
+        cache-from: type=gha,scope=officelab-mcp
+        cache-to: type=gha,mode=max,scope=officelab-mcp
