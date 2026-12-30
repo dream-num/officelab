@@ -1,6 +1,7 @@
 import { api } from "../../shared/api/client";
 import { apiError } from "../../shared/api/errors";
 import { createIdempotencyKey } from "../../shared/idempotency-key";
+import { rememberFileSource, runWithUploadBatchId } from "../../shared/analytics";
 
 /** Files the Workspace upload action converts into a Univer Unit instead of storing a Blob. */
 const IMPORTABLE_DOCUMENT_EXTENSION = /\.(?:xls|xlsx|csv|tsv|doc|docx|ppt|pptx|pdf)$/iu;
@@ -15,6 +16,7 @@ export async function uploadBlob(
   file: File,
   failureMessage = "File upload failed.",
   readResponseError = false,
+  uploadBatchId?: string,
 ) {
   const { data: reserved, error: reserveError } = await api.POST("/api/blob-upload-sessions", {
     params: { header: { "Idempotency-Key": createIdempotencyKey() } },
@@ -40,10 +42,12 @@ export async function uploadBlob(
       const value = readResponseError ? await response.json().catch(() => null) : null;
       throw value ? apiError(value) : new Error(failureMessage);
     }
-    const { data, error } = await api.POST("/api/blob-upload-sessions/{uploadId}/complete", {
+    const complete = () => api.POST("/api/blob-upload-sessions/{uploadId}/complete", {
       params: { path: { uploadId: reserved.upload.id } },
     });
+    const { data, error } = uploadBatchId ? await runWithUploadBatchId(uploadBatchId, complete) : await complete();
     if (error) throw apiError(error);
+    if (data.node.resource) rememberFileSource(data.node.resource.id, "uploaded");
     return data;
   } catch (reason) {
     await api
@@ -62,6 +66,7 @@ export async function importDocument(
   file: File,
   failureMessage = "File import failed.",
   requireUnitId = false,
+  _uploadBatchId?: string,
 ) {
   const form = new FormData();
   form.append("file", file);

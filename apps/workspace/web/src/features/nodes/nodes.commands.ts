@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../shared/api/client";
+import { captureOfficelab, rememberFileSource, runWithFlowId } from "../../shared/analytics";
 import { apiError } from "../../shared/api/errors";
 import { createIdempotencyKey } from "../../shared/idempotency-key";
 import type { AppLanguage } from "../../shared/i18n";
@@ -61,6 +62,7 @@ export function useCreateUniverResource(
         readonly name: string;
         readonly unitType: "sheet" | "doc" | "slide" | "board" | "base" | "pdf";
         readonly documentMode: NewDocumentMode;
+        readonly flowId?: string;
       },
     ) => {
       if (!input.spaceId) throw new Error(messages.noWritableSpace);
@@ -72,7 +74,7 @@ export function useCreateUniverResource(
               title: input.name,
             })
           : undefined;
-      const { data, error } = await api.POST("/api/resources", {
+      const request = () => api.POST("/api/resources", {
         params: { header: { "Idempotency-Key": createIdempotencyKey() } },
         body: {
           kind: "univer",
@@ -83,8 +85,26 @@ export function useCreateUniverResource(
           ...(initialData === undefined ? {} : { initialData: { ...initialData } }),
         },
       });
+      const { data, error } = await (input.flowId ? runWithFlowId(input.flowId, request) : request());
       if (error) throw apiError(error);
-      return waitForCreatedResource(data, messages);
+      if ("node" in data) {
+        if (data.node.resource) rememberFileSource(data.node.resource.id, "created");
+        return waitForCreatedResource(data, messages);
+      }
+      // Asynchronous creation acknowledges the client after the server accepted the operation.
+      // The server emits the created event only for a synchronous 201, so this reports the rest.
+      const nodeId = await waitForCreatedResource(data, messages);
+      const node = await api.GET("/api/nodes/{nodeId}", { params: { path: { nodeId } } });
+      const resource = node.data?.node.resource;
+      if (resource) rememberFileSource(resource.id, "created");
+      captureOfficelab("officelab_file_created", {
+        resource_id: resource?.id ?? null,
+        node_id: nodeId,
+        file_type: resource ? (resource.kind === "univer" ? resource.unitType : resource.mediaType) : input.unitType,
+        source: "new",
+        flow_id: input.flowId ?? null,
+      });
+      return nodeId;
     },
     onSuccess: () => invalidateProductLists(client),
   });
@@ -97,9 +117,16 @@ export function useUploadBlob(messages: {
 }) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: Destination & { readonly file: File }) => {
+    mutationFn: (input: Destination & { readonly file: File; readonly uploadBatchId?: string }) => {
       if (!input.spaceId) throw new Error(messages.noWritableSpace);
-      return uploadBlob(input.spaceId, input.parentNodeId, input.file, messages.failed, messages.readResponseError);
+      return uploadBlob(
+        input.spaceId,
+        input.parentNodeId,
+        input.file,
+        messages.failed,
+        messages.readResponseError,
+        input.uploadBatchId,
+      );
     },
     onSuccess: () => invalidateProductLists(client),
   });
@@ -112,9 +139,22 @@ export function useImportDocument(messages: {
 }) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: Destination & { readonly file: File }) => {
+    mutationFn: async (input: Destination & { readonly file: File; readonly uploadBatchId?: string }) => {
       if (!input.spaceId) throw new Error(messages.noWritableSpace);
-      return importDocument(input.spaceId, input.parentNodeId, input.file, messages.failed, messages.requireUnitId);
+      const result = await importDocument(
+        input.spaceId,
+        input.parentNodeId,
+        input.file,
+        messages.failed,
+        messages.requireUnitId,
+        input.uploadBatchId,
+      );
+      captureOfficelab("officelab_upload_completed", {
+        upload_batch_id: input.uploadBatchId ?? null,
+        file_type: "import",
+        source: "uploaded",
+      });
+      return result;
     },
     onSuccess: () => invalidateProductLists(client),
   });

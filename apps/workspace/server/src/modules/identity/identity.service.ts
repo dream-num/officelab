@@ -474,6 +474,7 @@ export function createIdentityModule(options: {
       return {
         cookieValue: issued.cookieValue,
         view: await authenticatedSession(user),
+        accountCreated: true,
       };
     },
 
@@ -629,6 +630,7 @@ export function createIdentityModule(options: {
         return {
           cookieValue: issued.cookieValue,
           view: await authenticatedSession(user),
+          accountCreated: true,
         };
       }
       throw new ApplicationError(
@@ -1285,6 +1287,7 @@ export function createIdentityModule(options: {
       return {
         cookieValue: token.cookieValue,
         view: await authenticatedSession(user),
+        accountCreated: true,
       };
     }
     throw new ApplicationError(

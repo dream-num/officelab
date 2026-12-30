@@ -1,5 +1,6 @@
 import type { CollaborationDatabase } from "./integrations/univer/collaboration-database/collaboration-database.js";
 import { createSkillSourcesModule } from "./modules/skill-drafts/sources.service.js";
+import { createWorkspaceAnalytics, type WorkspaceAnalytics } from "./integrations/analytics/index.js";
 import { createSkillDraftsModule, createSkillDraftsRouter, type SkillDraftsModule } from "./modules/skill-drafts/index.js";
 import { createHtmlViewDraftsModule, createHtmlViewDraftsRouter, type HtmlViewDraftsModule } from "./modules/html-view-drafts/index.js";
 import { createClientMetadataDocumentResolver, type FetchClientMetadataDocument } from "./modules/identity/client-metadata-document.js";
@@ -198,6 +199,8 @@ export function createWorkspaceApplication(
     readonly guestAuthorizationCapacity?: number;
     /** An injected provider remains owned by the caller. */
     readonly univerLicenseProvider?: UniverLicenseProvider;
+    /** An injected analytics client remains owned by the caller. */
+    readonly analytics?: WorkspaceAnalytics;
   } = {},
 ): WorkspaceApplication {
   const oauthStateSecret =
@@ -215,6 +218,8 @@ export function createWorkspaceApplication(
       derivative: config.univerDerivativeLicense ?? null,
     });
   const ownsUniverLicenseProvider = dependencies.univerLicenseProvider === undefined;
+  const analytics = dependencies.analytics ?? createWorkspaceAnalytics(config.analytics ?? null);
+  const ownsAnalytics = dependencies.analytics === undefined;
   const identityRepository = repositories.identity;
   const sessionSockets = createSessionSockets(async (sessionId, userId) => {
     const session = await identityRepository.findSession(sessionId);
@@ -545,6 +550,7 @@ export function createWorkspaceApplication(
       emailSourceLimits: config.trustProxy !== undefined,
       sourceRates: identityRepository,
       budget: access.budget,
+      analytics,
     })
   );
   app.use("/api", createUniverLicenseRouter({ license: univerLicenseProvider }));
@@ -564,8 +570,8 @@ export function createWorkspaceApplication(
   );
   app.use("/api", createSpacesRouter({ identity, spaces }));
   app.use("/api", createNodesRouter({ identity, nodes }));
-  app.use("/api", createResourcesRouter({ identity, resources }));
-  app.use("/api", createBlobsRouter({ identity, blobs }));
+  app.use("/api", createResourcesRouter({ identity, resources, analytics }));
+  app.use("/api", createBlobsRouter({ identity, blobs, analytics }));
   app.use("/api", createViewsRouter({ identity, views }));
   app.use(
     "/api",
@@ -664,6 +670,7 @@ export function createWorkspaceApplication(
             if (ownsUniverLicenseProvider) await univerLicenseProvider.dispose();
           } finally {
             await exchange.dispose();
+            if (ownsAnalytics) await analytics.close();
           }
         } finally {
           try {

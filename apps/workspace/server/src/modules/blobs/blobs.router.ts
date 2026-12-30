@@ -2,23 +2,37 @@ import { json, Router } from "express";
 import { contentDisposition, pipeBlobContent } from "../../integrations/blob/blob-http.js";
 import { readWithPreviewFallback, type IdentityModule } from "../identity/index.js";
 import type { BlobsModule } from "./blobs.service.js";
+import { requestAnalyticsContext, type WorkspaceAnalytics } from "../../integrations/analytics/index.js";
+import { viewerLocationFromRequest } from "../identity/viewer-location.js";
 
 export function createBlobsRouter(options: {
   readonly identity: IdentityModule;
   readonly blobs: BlobsModule;
+  readonly analytics: WorkspaceAnalytics;
 }): Router {
   const router = Router();
   const session = async (cookie: string | undefined) => (await options.identity.requireSession(cookie)).user.id;
 
   router.put("/blob-resources/:resourceId/content", async (request, response) => {
+    const principal = await options.identity.requireSession(request.headers.cookie);
     const result = await options.blobs.replace(
-      await options.identity.requireSession(request.headers.cookie),
+      principal,
       required(request.params.resourceId),
       request.headers["idempotency-key"],
       request.headers["if-match"],
       request.headers["content-length"],
       request,
     );
+    if (principal.user.kind === "human") {
+      const context = requestAnalyticsContext(request);
+      options.analytics.captureUser("officelab_file_saved", principal.user.id, {
+        resource_id: result.resourceId,
+        file_type: "blob",
+        save_source: "blob_replace",
+        country_code: viewerLocationFromRequest(request).countryCode,
+        flow_id: context.flowId ?? null,
+      });
+    }
     response.setHeader("ETag", result.etag);
     response.json(result);
   });
@@ -58,10 +72,23 @@ export function createBlobsRouter(options: {
   router.post(
     "/blob-upload-sessions/:uploadId/complete",
     async (request, response) => {
+      const principal = await options.identity.requireSession(request.headers.cookie);
       const result = await options.blobs.complete(
-        await options.identity.requireSession(request.headers.cookie),
+        principal,
         required(request.params.uploadId)
       );
+      if (principal.user.kind === "human" && result.body.node.resource) {
+        const resource = result.body.node.resource;
+        const context = requestAnalyticsContext(request);
+        options.analytics.captureUser("officelab_upload_completed", principal.user.id, {
+          resource_id: resource.id,
+          node_id: result.body.node.id,
+          file_type: resource.kind === "univer" ? resource.unitType : resource.mediaType,
+          upload_batch_id: context.uploadBatchId ?? null,
+          country_code: viewerLocationFromRequest(request).countryCode,
+          flow_id: context.flowId ?? null,
+        });
+      }
       response.status(result.status).json(result.body);
     }
   );

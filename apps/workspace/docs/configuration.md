@@ -155,6 +155,27 @@ OAUTH_CLIENTS_JSON={"clients":[{"clientId":"univer-workspace-harness","clientTyp
 
 The MCP gateway uses a confidential client with `tokenExchange: true` to exchange tokens for short-lived Workspace sessions. For the other side of each connection, see [Workspace Agent setup](../../agent/README.md#connect-to-a-local-workspace) and the [MCP gateway guide](../../mcp/README.md).
 
+## Product analytics
+
+OfficeLab sends explicit product analytics events to PostHog. Without a key the server and browser
+report nothing, and requests never fail or block on analytics. The event contract, metric
+definitions, and HogQL queries are in [analytics.md](analytics.md). The website and OfficeLab must
+use the same PostHog project so website visits can be joined with registrations.
+
+| Variable | Default | When to set it |
+| --- | --- | --- |
+| `POSTHOG_API_KEY` | Unset (server analytics disabled) | Server-side PostHog project key supplied by the deployment (pod environment). Never commit it. |
+| `POSTHOG_HOST` | `https://us.i.posthog.com` | PostHog ingestion host. |
+| `POSTHOG_EXCLUDED_USER_IDS` | Empty | Comma-separated internal or test user ids excluded from server events. |
+| `POSTHOG_EXCLUDED_EMAILS`, `POSTHOG_EXCLUDED_EMAIL_DOMAINS` | Empty | Comma-separated addresses or domains excluded where the server knows the address (registration and email sign-in). For complete coverage also configure PostHog project Internal and test filters. |
+| `VITE_POSTHOG_KEY` | Build-time | Browser project key. The Docker build accepts it as a build argument; CI passes the GitHub secret `POSTHOG_KEY`. |
+| `VITE_POSTHOG_HOST` | Build-time `https://us.i.posthog.com` | Browser ingestion host; CI passes the GitHub variable `POSTHOG_HOST`. |
+| `VITE_POSTHOG_EXCLUDED_USER_IDS` | Build-time | Comma-separated user ids excluded in the browser; CI passes the GitHub variable `POSTHOG_EXCLUDED_USER_IDS`. |
+
+The browser respects Global Privacy Control and Do Not Track. Analytics sends only explicit events
+with an allowed property set, and never collects file names, file content, email addresses, or
+display names. Enable GeoIP in the PostHog project if browser event countries are needed.
+
 ## Server, proxy and monitoring
 
 | Variable | Default | When to set it |

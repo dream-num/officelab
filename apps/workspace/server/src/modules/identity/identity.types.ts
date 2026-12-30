@@ -130,6 +130,8 @@ export interface IssueSessionOptions {
 export interface IssuedSession {
   readonly cookieValue: string;
   readonly view: AuthenticatedSession;
+  /** True when this session is the first sign-in that created the account. */
+  readonly accountCreated?: boolean;
 }
 
 export interface CliAuthorizationStart {

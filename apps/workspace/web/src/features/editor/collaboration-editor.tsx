@@ -5,6 +5,7 @@ import {
   type ReadOnlyCommandEvent,
 } from "./features/read-only-guard";
 import {
+  CommandType,
   UniverInstanceType,
   LifecycleStages,
   LocaleType,
@@ -83,6 +84,7 @@ import { withLiveSheetReferences } from "./live-sheet-references";
 import { createEmbedProductRuntime } from "./embed-product-runtime";
 import { subscribeWorkspaceCollaborators } from "./workarounds/collaboration-members";
 import { loadUniverLicense } from "./features/univer-license";
+import { useFileUsage } from "../../shared/analytics";
 import {
   withWorkspaceSnapshotServerOverride,
   type WorkspaceHostSnapshotScope,
@@ -196,6 +198,9 @@ export function createCollaborationEditor(
       useState<CollaborationIssue>(null);
     const { language, t } = useI18n();
     const { resolvedTheme } = useTheme();
+    const fileUsage = useFileUsage();
+    const fileUsageRef = useRef(fileUsage);
+    fileUsageRef.current = fileUsage;
     const resolvedThemeRef = useRef(resolvedTheme);
     const univerAPIRef = useRef<FUniver | null>(null);
     const mappedUnitIdsKey = mappedUnitIds?.join("\u0000") ?? "";
@@ -229,6 +234,7 @@ export function createCollaborationEditor(
       let embedProducts: ReturnType<typeof createEmbedProductRuntime> | undefined;
       const referencedUnitIds = new Set<string>();
       let statusListener: { dispose(): void } | null = null;
+      let commandListener: { dispose(): void } | null = null;
       let collaboratorsListener: { dispose(): void } | null = null;
       let collaborators: readonly IMember[] = [];
       let collaborationUIEventListener: { unsubscribe(): void } | null = null;
@@ -445,6 +451,12 @@ export function createCollaborationEditor(
           ],
         });
         mountedUniver = univer;
+        if (univerAPI) {
+          commandListener = univerAPI.addEvent(univerAPI.Event.CommandExecuted, (event) => {
+            if (disposed || readOnly) return;
+            if (event.type === CommandType.MUTATION) fileUsageRef.current?.markEdited();
+          });
+        }
         // Mobile keeps its existing model-only reference path; desktop presets
         // cannot share the mobile workbench's dependency registrations.
         if (!definition.mobile) embedProducts = createEmbedProductRuntime({
@@ -554,6 +566,9 @@ export function createCollaborationEditor(
               if (event.status !== CollaborationStatus.CONFLICT) {
                 setCollaborationIssue(null);
               }
+              if (event.status === CollaborationStatus.SYNCED) {
+                fileUsageRef.current?.markSaved();
+              }
             }
           }
         );
@@ -623,6 +638,7 @@ export function createCollaborationEditor(
         collaboratorsListener?.dispose();
         onCollaboratorsChange?.([]);
         statusListener?.dispose();
+        commandListener?.dispose();
         collaborationUIEventListener?.unsubscribe();
         referenceWriteGuard?.dispose();
         readOnlyListener?.dispose();

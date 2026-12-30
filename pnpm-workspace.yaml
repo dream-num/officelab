@@ -147,3 +147,6 @@ minimumReleaseAgeExclude:
   - '@ooxml-inspector/xlsx@0.5.0'
   - '@ooxml-inspector/xml@0.5.0'
   - ooxml-inspector@0.5.0
+  - '@posthog/core@1.74.8'
+  - posthog-js@1.467.17
+  - posthog-node@6.14.0

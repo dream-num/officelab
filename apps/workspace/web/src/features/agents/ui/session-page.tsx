@@ -28,6 +28,7 @@ import { SessionModel, SessionPullRequest, SessionScope, SessionStatus, useAgent
 import type { StepPart, ToolPart } from "./summaries";
 import { argumentSummary, cacheHitRate, confirmUrl, durationLabel, messageBlocks, toolStatus, pullRequestUrl, resultSummary, summarize } from "./summaries";
 import { renderCheckSchema } from "../../html-views/render-check";
+import { captureAgentRequestAccepted } from "../../../shared/analytics";
 
 type DraftFeedback = { readonly disabled: boolean; readonly send: (message: string) => void; readonly fill: (text: string) => void };
 
@@ -134,6 +135,7 @@ function SessionContent({ session, hidden }: { readonly session: AgentSession; r
         mode, scope: repository ? { kind: "repository", spaceId: repository } : { kind: "global" },
         model: { providerId: selected.provider.id, modelId: selected.modelId, thinking: selected.provider.kind === "deepseek" ? thinking : null },
       });
+      captureAgentRequestAccepted();
       setText("");
     } catch (cause) {
       if (cause instanceof Error && "code" in cause && cause.code === "AGENT_BUSY") setBusyElsewhere(true);

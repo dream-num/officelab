@@ -17,6 +17,7 @@ import { NodeActionsMenu } from "./node-actions-menu";
 import { nodeParentRow } from "./node-parent-row";
 import { useImportDocument, useUploadBlob } from "./nodes.commands";
 import { isImportableDocument } from "./node-transfers";
+import { beginUploadBatch } from "../../shared/analytics";
 import { useI18n } from "../../shared/i18n";
 import { formatRelativeDate } from "../../shared/format-relative-date";
 import {
@@ -155,10 +156,11 @@ export function NodeBrowser(props: {
     setDragActive(false);
     const files = Array.from(event.dataTransfer.files ?? []);
     if (files.length === 0) return;
+    const uploadBatchId = beginUploadBatch(files.length, "drop");
     for (const file of files) {
       if (isImportableDocument(file.name)) {
         importDocument.mutate(
-          { spaceId: props.page.space.id, parentNodeId, file },
+          { spaceId: props.page.space.id, parentNodeId, file, uploadBatchId },
           {
             onSuccess: () => toast.success(t("fileImported")),
             onError: (error) =>
@@ -167,7 +169,7 @@ export function NodeBrowser(props: {
         );
       } else {
         uploadBlob.mutate(
-          { spaceId: props.page.space.id, parentNodeId, file },
+          { spaceId: props.page.space.id, parentNodeId, file, uploadBatchId },
           {
             onSuccess: () => toast.success(t("fileUploaded")),
             onError: (error) =>

@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { json, Router, type Request, type Response } from "express";
 import { ApplicationError } from "../../middleware/errors.js";
 import { recordLoopEvent } from "../../middleware/loop-metrics.js";
@@ -10,6 +10,14 @@ import type { AgentBudget } from "./identity.types.js";
 import { resolveMcpResourceForHost, type McpOAuthConfig } from "./mcp-oauth.js";
 import { createSourceRateLimiter, SOURCE_WINDOW_SECONDS, type SourceRateStore } from "./source-rate-limiter.js";
 import { viewerLocationFromRequest } from "./viewer-location.js";
+import type { IssuedSession } from "./identity.types.js";
+import {
+  LOGIN_ATTEMPT_COOKIE,
+  loginAttemptCookieValue,
+  readLoginAttempt,
+  requestAnalyticsContext,
+  type WorkspaceAnalytics,
+} from "../../integrations/analytics/index.js";
 
 const WORKSPACE_AGENTS_CLIENT_ID = "univer-workspace-agents";
 const MAX_AGENT_LABEL_LENGTH = 64;
@@ -27,9 +35,75 @@ export function createIdentityRouter(options: {
   readonly emailSourceLimits: boolean;
   readonly sourceRates: SourceRateStore;
   readonly budget: (userId: string) => Promise<AgentBudget>;
+  readonly analytics: WorkspaceAnalytics;
 }): Router {
   const router = Router();
-  const { identity } = options;
+  const { identity, analytics } = options;
+
+  const LOGIN_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
+
+  /** Records the start of a login flow and keeps its identifier for the matching success. */
+  function loginAttempt(request: Request, response: Response, method: string, email?: string): string {
+    const context = requestAnalyticsContext(request);
+    const attemptId = randomUUID();
+    if (analytics.enabled && !analytics.isExcludedEmail(email)) {
+      analytics.capture("officelab_login_attempted", context.deviceId ?? attemptId, {
+        method,
+        attempt_id: attemptId,
+        client: "web",
+        website_visitor_id: context.websiteVisitorId ?? null,
+      });
+    }
+    if (analytics.enabled) {
+      response.cookie(LOGIN_ATTEMPT_COOKIE, loginAttemptCookieValue({ id: attemptId, method }), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: options.secureCookies,
+        maxAge: LOGIN_ATTEMPT_TTL_MS,
+        path: "/api/auth",
+      });
+    }
+    return attemptId;
+  }
+
+  /** Records the successful end of a sign-in flow, and the registration it created. */
+  function signedIn(
+    request: Request,
+    response: Response,
+    method: string,
+    issued: IssuedSession,
+    outcome: { readonly loginFlow: boolean; readonly email?: string },
+  ): void {
+    const user = issued.view.user;
+    if (!analytics.enabled || user.kind !== "human") return;
+    if (analytics.isExcludedUser(user.id) || analytics.isExcludedEmail(outcome.email)) return;
+    const context = requestAnalyticsContext(request);
+    const attempt = readLoginAttempt(request.headers.cookie);
+    const attemptId = attempt?.method === method ? attempt.id : undefined;
+    const websiteVisitorId = context.websiteVisitorId ?? null;
+    const properties = {
+      method,
+      user_id: user.id,
+      country_code: user.countryCode ?? null,
+      website_visitor_id: websiteVisitorId,
+    };
+    if (issued.accountCreated === true) {
+      analytics.capture("officelab_user_registered", user.id, {
+        ...properties,
+        is_new_account: true,
+      });
+    }
+    if (outcome.loginFlow) {
+      analytics.capture("officelab_login_succeeded", user.id, {
+        ...properties,
+        is_new_account: issued.accountCreated === true,
+        attempt_id: attemptId ?? null,
+      });
+    }
+    const aliasId = context.deviceId ?? attemptId;
+    if (aliasId) analytics.alias(aliasId, user.id);
+    response.clearCookie(LOGIN_ATTEMPT_COOKIE, { path: "/api/auth" });
+  }
   router.use(json({ limit: "1mb" }));
 
   router.get("/session", async (request, response) => {
@@ -48,15 +122,18 @@ export function createIdentityRouter(options: {
       location: viewerLocationFromRequest(request),
     });
     setSessionCookie(response, identity, issued.cookieValue, options);
+    signedIn(request, response, "password", issued, { loginFlow: false });
     response.status(201).json(issued.view);
   });
 
   router.post("/auth/password/login", async (request, response) => {
+    loginAttempt(request, response, "password");
     const issued = await identity.loginWithPassword({
       username: request.body?.username,
       password: request.body?.password,
     }, "browser");
     setSessionCookie(response, identity, issued.cookieValue, options);
+    signedIn(request, response, "password", issued, { loginFlow: true });
     response.json(issued.view);
   });
 
@@ -85,6 +162,7 @@ export function createIdentityRouter(options: {
     const issued = await identity.requestEmailLoginCode({
       email: request.body?.email,
     });
+    loginAttempt(request, response, "email", typeof request.body?.email === "string" ? request.body.email : undefined);
     response.status(202).json(issued);
   });
 
@@ -99,6 +177,10 @@ export function createIdentityRouter(options: {
       location: viewerLocationFromRequest(request),
     });
     setSessionCookie(response, identity, issued.cookieValue, options);
+    signedIn(request, response, "email", issued, {
+      loginFlow: true,
+      ...(typeof request.body?.email === "string" ? { email: request.body.email } : {}),
+    });
     response.json(issued.view);
   });
 
@@ -307,6 +389,7 @@ export function createIdentityRouter(options: {
       cookieHeader: request.headers.cookie,
       host: requestHost(request),
     });
+    loginAttempt(request, response, "github");
     setOAuthCookie(
       response,
       identity.githubOAuthCookieName,
@@ -350,6 +433,7 @@ export function createIdentityRouter(options: {
           result.issuedSession.cookieValue,
           options
         );
+        signedIn(request, response, "github", result.issuedSession, { loginFlow: true });
       }
       response.clearCookie(identity.githubOAuthCookieName, { path: "/" });
       response.redirect(result.returnTo);
@@ -377,6 +461,7 @@ export function createIdentityRouter(options: {
       cookieHeader: request.headers.cookie,
       host: requestHost(request),
     });
+    loginAttempt(request, response, "google");
     setOAuthCookie(
       response,
       identity.googleOAuthCookieName,
@@ -420,6 +505,7 @@ export function createIdentityRouter(options: {
           result.issuedSession.cookieValue,
           options
         );
+        signedIn(request, response, "google", result.issuedSession, { loginFlow: true });
       }
       response.clearCookie(identity.googleOAuthCookieName, { path: "/" });
       response.redirect(result.returnTo);
@@ -447,6 +533,7 @@ export function createIdentityRouter(options: {
       cookieHeader: request.headers.cookie,
       host: requestHost(request),
     });
+    loginAttempt(request, response, "discord");
     setOAuthCookie(
       response,
       identity.discordOAuthCookieName,
@@ -490,6 +577,7 @@ export function createIdentityRouter(options: {
           result.issuedSession.cookieValue,
           options
         );
+        signedIn(request, response, "discord", result.issuedSession, { loginFlow: true });
       }
       response.clearCookie(identity.discordOAuthCookieName, { path: "/" });
       response.redirect(result.returnTo);

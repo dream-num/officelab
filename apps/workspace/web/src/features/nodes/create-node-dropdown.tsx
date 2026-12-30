@@ -23,6 +23,7 @@ import {
 } from "../../shared/ui";
 import type { NewDocumentMode } from "./create-document-initial-data";
 import { NodeIcon } from "./node-icon";
+import { beginUploadBatch, captureOfficelab, newAnalyticsId } from "../../shared/analytics";
 
 type UnitType = "sheet" | "doc" | "slide" | "board" | "base" | "pdf";
 
@@ -45,6 +46,7 @@ export function CreateNodeDropdown(props: {
   const { language, t } = useI18n();
   const nameInputId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
+  const createFlowId = useRef<string | null>(null);
   const parentNodeId = props.parentNodeId ?? null;
 
   const createGroup = useCreateFolder(t("noWritableSpace"));
@@ -125,11 +127,12 @@ export function CreateNodeDropdown(props: {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (files.length === 0) return;
+    const uploadBatchId = beginUploadBatch(files.length, "picker");
     for (const file of files) {
       if (isImportableDocument(file.name)) {
-        importDocument.mutate({ spaceId: props.spaceId ?? "", parentNodeId, file }, importDocumentCallbacks);
+        importDocument.mutate({ spaceId: props.spaceId ?? "", parentNodeId, file, uploadBatchId }, importDocumentCallbacks);
       } else {
-        uploadBlob.mutate({ spaceId: props.spaceId ?? "", parentNodeId, file }, uploadBlobCallbacks);
+        uploadBlob.mutate({ spaceId: props.spaceId ?? "", parentNodeId, file, uploadBatchId }, uploadBlobCallbacks);
       }
     }
   };
@@ -144,6 +147,13 @@ export function CreateNodeDropdown(props: {
     setSelectedUnitType(unitType);
     setSelectedDocumentMode("modern");
     setName(t("untitledType", { type: t(unitType) }));
+    const flowId = newAnalyticsId("cf");
+    createFlowId.current = flowId;
+    captureOfficelab("officelab_file_create_started", {
+      file_type: unitType,
+      source: "new",
+      flow_id: flowId,
+    });
     setResourceDialogOpen(true);
   };
 
@@ -164,6 +174,7 @@ export function CreateNodeDropdown(props: {
         documentMode: selectedDocumentMode,
         name: trimmed,
         unitType: selectedUnitType,
+        ...(createFlowId.current ? { flowId: createFlowId.current } : {}),
       }, createResourceCallbacks);
     }
   };

@@ -151,6 +151,25 @@ OAUTH_CLIENTS_JSON={"clients":[{"clientId":"univer-workspace-harness","clientTyp
 
 MCP 网关使用启用了 `tokenExchange: true` 的机密客户端，将令牌兑换为短期 Workspace 会话。连接另一端的配置见 [Workspace Agent 连接指南](../../agent/README.zh-CN.md#连接本地-workspace) 和 [MCP 网关指南](../../mcp/README.md)。
 
+## 产品分析（PostHog）
+
+OfficeLab 向 PostHog 发送显式产品分析事件。未配置 key 时服务端和浏览器都不上报，请求不会因分析失败
+或阻塞。事件契约、指标口径和 HogQL 查询见 [analytics.md](analytics.md)。官网与 OfficeLab 必须使用
+同一个 PostHog 项目，才能把官网访客与产品注册关联起来。
+
+| 变量 | 默认值 | 何时设置 |
+| --- | --- | --- |
+| `POSTHOG_API_KEY` | 未设置（服务端分析关闭） | 由部署（pod 环境）注入的服务端 PostHog project key，不要提交到仓库。 |
+| `POSTHOG_HOST` | `https://us.i.posthog.com` | PostHog 上报地址。 |
+| `POSTHOG_EXCLUDED_USER_IDS` | 空 | 逗号分隔的内部/测试用户 id，服务端事件排除。 |
+| `POSTHOG_EXCLUDED_EMAILS`、`POSTHOG_EXCLUDED_EMAIL_DOMAINS` | 空 | 逗号分隔的邮箱/邮箱域，在服务端能拿到邮箱的调用点（注册、邮箱验证码登录）排除。要完全覆盖所有来源，同时配置 PostHog 项目的 Internal and test filters。 |
+| `VITE_POSTHOG_KEY` | 构建期 | 浏览器 project key；Docker 构建接受为 build-arg，CI 取 GitHub secret `POSTHOG_KEY`。 |
+| `VITE_POSTHOG_HOST` | 构建期，默认 `https://us.i.posthog.com` | 浏览器上报地址；CI 取 GitHub variable `POSTHOG_HOST`。 |
+| `VITE_POSTHOG_EXCLUDED_USER_IDS` | 构建期 | 逗号分隔的浏览器端排除用户 id；CI 取 GitHub variable `POSTHOG_EXCLUDED_USER_IDS`。 |
+
+浏览器遵守 Global Privacy Control 与 Do Not Track，只发送显式事件和允许的属性，不采集文件名、
+文件内容、邮箱或展示名。需要浏览器事件的国家维度时，在 PostHog 项目开启 GeoIP。
+
 ## 服务、反向代理与监控
 
 | 环境变量 | 默认值 | 用途 |

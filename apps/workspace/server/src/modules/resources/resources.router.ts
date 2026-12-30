@@ -1,10 +1,13 @@
 import { json, Router } from "express";
 import { readWithPreviewFallback, type IdentityModule } from "../identity/index.js";
 import type { ResourcesModule } from "./resources.service.js";
+import { requestAnalyticsContext, type WorkspaceAnalytics } from "../../integrations/analytics/index.js";
+import { viewerLocationFromRequest } from "../identity/viewer-location.js";
 
 export function createResourcesRouter(options: {
   readonly identity: IdentityModule;
   readonly resources: ResourcesModule;
+  readonly analytics: WorkspaceAnalytics;
 }): Router {
   const router = Router();
   router.use(json({ limit: "1mb" }));
@@ -24,6 +27,21 @@ export function createResourcesRouter(options: {
         )
         .json(result.body);
       return;
+    }
+    if (result.status === 201 && session.user.kind === "human" && "node" in result.body) {
+      const resource = result.body.node.resource;
+      if (resource) {
+        const context = requestAnalyticsContext(request);
+        options.analytics.captureUser("officelab_file_created", session.user.id, {
+          resource_id: resource.id,
+          node_id: result.body.node.id,
+          file_type: resource.kind === "univer" ? resource.unitType : resource.mediaType,
+          source: "new",
+          country_code: viewerLocationFromRequest(request).countryCode,
+          flow_id: context.flowId ?? null,
+          website_visitor_id: context.websiteVisitorId ?? null,
+        });
+      }
     }
     response.status(result.status).json(result.body);
   });
@@ -53,11 +71,25 @@ export function createResourcesRouter(options: {
     const reader = await options.identity.getReader(request.headers.cookie);
     const resourceId = requiredParameter(request.params.resourceId);
     response.setHeader("Cache-Control", "private, no-store");
-    response.json(
-      await readWithPreviewFallback(reader, (userId) =>
-        options.resources.open(userId, resourceId)
-      )
+    const opened = await readWithPreviewFallback(reader, (userId) =>
+      options.resources.open(userId, resourceId)
     );
+    if (reader.kind === "user") {
+      const session = await options.identity.getSession(request.headers.cookie);
+      if (session.authenticated && session.user.kind === "human" && session.user.id === reader.userId) {
+        const context = requestAnalyticsContext(request);
+        options.analytics.captureUser("officelab_file_opened", session.user.id, {
+          resource_id: opened.resource.id,
+          node_id: opened.resource.nodeId,
+          file_type: opened.resource.kind === "univer" ? opened.resource.unitType : opened.resource.mediaType,
+          source: context.fileSource ?? null,
+          country_code: viewerLocationFromRequest(request).countryCode,
+          flow_id: context.flowId ?? null,
+          website_visitor_id: context.websiteVisitorId ?? null,
+        });
+      }
+    }
+    response.json(opened);
   });
 
   return router;

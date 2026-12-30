@@ -146,8 +146,9 @@ registered_at + 24h)` 内至少有一次有效编辑的用户数，分母是同�
 （详见 `apps/workspace/docs/data-model.md`），不是用户自填的值。`users.region_code` 也随账号
 保存（IP 兜底时为空），当前指标只按国家分组。
 
-这里只覆盖模块 1 的"新注册"分组；"官网首访"和"活跃用户期内首次活跃"的网络位置仍没有数据，
-因为缺少官网访客事件和每次活跃的地理位置事件。内部/测试人类账号同样无法从产品库排除。
+这里只覆盖模块 1 的"新注册"分组；"官网首访"和"活跃用户期内首次活跃"的网络位置由 PostHog 埋点补齐
+（事件与口径见 [docs/analytics.md](../workspace/docs/analytics.md)）。内部/测试人类账号在 PostHog 侧
+通过项目 Internal and test filters 或环境变量名单排除，数据库表结构未改。
 
 ## 暂未提供的分享指标
 
@@ -165,23 +166,25 @@ registered_at + 24h)` 内至少有一次有效编辑的用户数，分母是同�
 
 ## 「OfficeLab 新增数据需求与统计口径」支持情况
 
-| 模块                    | 判定           | 依据与缺口                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ----------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. 国家/地区 | 部分支持 | 已实现：账号在建号时从 CloudFront Viewer Location 请求头保存 `country_code` / `region_code`，请求头缺失时用 `X-Forwarded-For` / `request.ip` + `ip3country` 兜底国家码，`users.registrations-by-country` 可给出"新注册"分组的人数及占比（未知单列并计入分母）。不支持："官网首访"和"活跃用户期内首次活跃"的网络位置，缺少官网访客事件和每次活跃的地理位置事件；内部/测试账号也无法排除。需要官网与产品共享访客标识，并持久化每次活跃时的网络位置。 |
-| 2. 官网转化             | 不支持         | 官网首访、产品入口点击、带跳转标识的到达都属于官网侧数据，Workspace 产品库没有访客 ID、referral token、跳转标识或到达事件；也没有官网访客注册归因表。需要官网与产品共享访客标识并落库曝光、点击、到达和注册归因事件。                                                                                                                                                                                                                                                |
-| 3. 登录与注册           | 部分支持       | 已实现：`users.signup-methods` 可给出邮箱验证码、GitHub、Google 等方式的首次建号人数及占比。不支持：各方式发起人数、24 小时内成功人数及完成率、老账号主动登录人数。`email_login_codes` 只保留约一小时且没有 `user_id`；OAuth 与密码登录没有尝试/成功事件；`login_sessions` 不记录登录方式且过期会删除；`external_identities.updated_at` 只保存最后一次 OAuth 登录，无法还原按天次数。需要持久化登录尝试与成功事件（`user_id`、`method`、结果、时间、是否新建账号）。 |
-| 4. 新建文件             | 不支持完整漏斗 | 没有"选定类型"事件；没有完整打开事件历史，`recent_resources` 只保存每个用户对每个文件的最后打开时间，会被后续打开覆盖，无法还原"创建后 30 分钟内打开同一文件"；因此无法计算各步流失率和完整完成率。创建成功和本人保存编辑有数据，但不能替代中间步骤。需要持久化每一步事件（类型选择、创建成功、打开、保存成功）及关联的文件 ID。                                                                                                                                     |
-| 5. 上传文件             | 不支持完整漏斗 | 没有"点击上传"事件，`blob_upload_sessions.created_at` 是服务端上传会话创建时间，不等价于用户点击上传；没有打开事件；没有上传批次 ID，无法判断"同批至少一份"；因此无法计算各步流失率和完成率。需要上传批次 ID、点击/会话事件和打开事件。                                                                                                                                                                                                                              |
-| 6. 编辑行为             | 支持           | 已实现 `edits.first-24h`、`edits.repeat-7d`、`edits.users-7d`。详见上文"编辑行为"和"7 个完整自然日编辑人数"。                                                                                                                                                                                                                                                                                                                                                        |
-| 7. 文件使用             | 不支持         | 没有打开事件历史，只有 `recent_resources.last_opened_at`；没有前台活跃时长、切后台/空闲 60 秒、当日累计 10 秒的心跳或会话事件；也没有"编辑会话"的边界记录。需要持久化打开事件和前台会话心跳（`user_id`、`resource_id`、`active_ms`、起止时间）。文件类型可从 `univer_resources.unit_type` / `blob_resources.media_type` 取得，但 `resources` 没有显式的"新建 vs 上传"来源字段，导入/转换文件的归类也需要产品定义。                                                   |
-| 8. 活跃用户 DAU/WAU/MAU | 不支持原口径   | 活跃定义包含"单个文件当日有效前台使用满 10 秒"，该事件不存在。新建成功、上传成功、有效编辑三类有数据，但只据此统计会低估，不是原口径。需要持久化前台使用时长或每日 10 秒达标事件后，才能按去重用户计算 DAU/WAU/MAU。                                                                                                                                                                                                                                                 |
-| 9. 用户留存 D1/D7/D30   | 不支持原口径   | 依赖模块 8 的完整活跃定义，缺少 10 秒前台使用事件，只能得到偏低值；观察期未满的队列还需要观察标记。需要同一套前台使用事件。                                                                                                                                                                                                                                                                                                                                          |
-| 10. Agent 使用人数      | 不支持         | 产品库只有 `agents` 账号表（`owner_user_id`、`last_active_at` 等），`last_active_at` 是 Agent 认证成功时间，不是用户主动发起的 Agent 请求；没有"用户主动发起且服务端已受理"的请求/会话记录，无法区分主动发起与自动调用，也无法按发起账号去重。需要持久化 Agent 请求或会话（发起 `user_id`、受理状态、时间）。                                                                                                                                                        |
+| 模块                    | 判定           | 依据与缺口 |
+| ----------------------- | -------------- | ---------- |
+| 1. 国家/地区 | 数据库部分支持；PostHog 补齐 | 已实现：`users.registrations-by-country` 给出"新注册"分组（`users.country_code`，未知单列并计入分母）。PostHog 埋点补齐"官网首访"（`officelab_page_view` 的 `$geoip_country_code`）和"活跃用户期内首次活跃"（`officelab_user_registered`/文件/活跃事件的 `country_code` 或 `$geoip_country_code`）。事件契约与口径见 [docs/analytics.md](../workspace/docs/analytics.md)。内部/测试账号通过 PostHog 内部账号过滤或环境变量排除。 |
+| 2. 官网转化             | PostHog 埋点支持（非 metrics-api 端点） | 官网新增 `officelab_page_view`、`officelab_cta_click`（带 7 天 `website_visitor_id`、`ref=website`），产品新增 `officelab_arrival`、`officelab_user_registered`（带 `website_visitor_id`）。官网与产品必须使用同一个 PostHog 项目。入口点击率、30 分钟内产品到达率、7 天内注册率的口径见 [docs/analytics.md](../workspace/docs/analytics.md)。官网访客数按 OfficeLab 落地页访客统计。 |
+| 3. 登录与注册           | 数据库部分支持；PostHog 补齐 | 已实现：`users.signup-methods` 给出各方式首次建号人数及占比。PostHog 新增 `officelab_login_attempted`、`officelab_login_succeeded`、`officelab_user_registered`（`method`、`is_new_account`、`attempt_id`、`user_id`），可算各方式发起人数、24 小时内成功人数及完成率、首次建号人数及占比、老账号主动登录人数（换方式不计入新增）。CLI/Discord bot/自动登录不纳入。口径见 [docs/analytics.md](../workspace/docs/analytics.md)。 |
+| 4. 新建文件             | PostHog 埋点支持（非 metrics-api 端点） | 新增 `officelab_file_create_started`、`officelab_file_created`、`officelab_file_opened`、`officelab_file_saved`，带 `resource_id`/`file_type`/`flow_id`，可算每步人数、流失率、30 分钟完成率。创建成功在服务端 201 或异步 ACK 上报，打开在服务端真实成功点上报。已知近似见文档。 |
+| 5. 上传文件             | PostHog 埋点支持（非 metrics-api 端点） | 新增 `officelab_upload_clicked`（`upload_batch_id`）、`officelab_upload_completed`（同批次）、`officelab_file_opened`（同批 `resource_id`），可算每步人数、流失率和 30 分钟内打开同批至少一份的完成率。Office 导入走客户端 ACK 且无 `resource_id`，无法进入打开步骤。 |
+| 6. 编辑行为             | 支持           | 已实现 `edits.first-24h`、`edits.repeat-7d`、`edits.users-7d`。详见上文"编辑行为"和"7 个完整自然日编辑人数"，未用 PostHog 重做。 |
+| 7. 文件使用             | PostHog 埋点支持（非 metrics-api 端点） | 新增 `officelab_file_usage_session`（`session_id`、`active_ms`、`file_type`、`source`、`opened`/`edited`/`saved`）、`officelab_file_active_10s`、`officelab_file_opened`。客户端只在可见+聚焦+60 秒内有输入时累计前台时长。可算按类型和来源的打开人数/次数、编辑人数/会话数、人均有效前台时长。 |
+| 8. 活跃用户 DAU/WAU/MAU | PostHog 埋点支持（非 metrics-api 端点） | 活跃口径用 `officelab_file_created`、`officelab_upload_completed`、`officelab_file_saved`、`officelab_file_active_10s` 去重人类用户；按 UTC 日计算当天/滚动 7 天/滚动 30 天。 |
+| 9. 用户留存 D1/D7/D30   | PostHog 埋点支持（非 metrics-api 端点） | 按 `officelab_user_registered` 的注册 UTC 日分队列，分子是第 1/7/30 天当天出现模块 8 活跃事件的同批用户；观察期未满标 `observing`。 |
+| 10. Agent 使用人数      | PostHog 埋点支持（仅浏览器 Agent，非 metrics-api 端点） | 新增 `officelab_agent_request_accepted`（已登录人类用户在浏览器 Agent 中主动发送且本地 runtime 受理成功，按 `user_id` 去重）。本地 DSH Agent（`apps/agent`）的本地受理点未埋点；MCP/CLI 自动调用、Agent 账号认证、token 签发、仅打开入口不计。 |
 
-统一规则中的"排除内部、测试和机器人账号"目前只能做到排除 `users.kind = 'agent'`；
-产品库没有内部/测试账号标记，无法可靠排除内部或测试的人类账号，需要 `users` 增加标记列
-或维护可查询的名单。新指标的比例都同时返回分子和分母；`observing` 为 `true` 表示观察期
-未满，应标注"观察中"。
+统一规则中的"排除内部、测试和机器人账号"：数据库按 `users.kind = 'agent'` 排除 Agent 账号；
+人类内部/测试账号在 PostHog 侧通过项目 Internal and test filters 或 `POSTHOG_EXCLUDED_USER_IDS` /
+`POSTHOG_EXCLUDED_EMAILS` / `POSTHOG_EXCLUDED_EMAIL_DOMAINS`（以及前端 `VITE_POSTHOG_EXCLUDED_USER_IDS`）
+排除，未新增 `users` 列。新指标的比例都同时返回分子和分母；`observing` 为 `true` 表示观察期
+未满，应标注"观察中"。上述 PostHog 指标不在 metrics-api 中提供端点，查询口径见
+[docs/analytics.md](../workspace/docs/analytics.md)。
 
 ## 配置
 

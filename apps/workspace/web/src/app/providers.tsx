@@ -1,5 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, type PropsWithChildren } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { sessionQueryOptions } from "../features/auth";
+import { identifyOfficelabUser } from "../shared/analytics";
 import { MODE_IDS, useModeDefinition } from "../modes/registry";
 import { LanguageProvider } from "../shared/i18n";
 import { ThemeProvider } from "../shared/theme";
@@ -34,10 +37,19 @@ function ModeProviders({ children }: PropsWithChildren) {
     <ThemeProvider>
       <LanguageProvider overrides={messages}>
         <QueryClientProvider client={queryClient}>
+          <AnalyticsIdentity />
           <TooltipProvider timeout={350}>{children}</TooltipProvider>
           <Toaster />
         </QueryClientProvider>
       </LanguageProvider>
     </ThemeProvider>
   );
+}
+
+/** Links the browser analytics person to the signed-in Workspace User, or resets it on sign-out. */
+function AnalyticsIdentity() {
+  const session = useQuery(sessionQueryOptions);
+  const userId = session.data?.authenticated === true && session.data.user.kind === "human" ? session.data.user.id : null;
+  useEffect(() => { identifyOfficelabUser(userId); }, [userId]);
+  return null;
 }

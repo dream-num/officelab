@@ -19,6 +19,7 @@ import { SaveMyVersionButton, useFinishPendingCopy } from "../../features/nodes/
 import { api } from "../../shared/api/client";
 import { Spinner } from "../../shared/ui";
 import { parseResourceView } from "../../features/resource-view/resource-view";
+import { FileUsageProvider } from "../../shared/analytics";
 
 const ResourceEditor = lazy(() =>
   import("../../features/editor").then((module) => ({ default: module.ResourceEditor })),
@@ -156,7 +157,13 @@ function NodePage() {
         </WorkspaceHeaderActions>
       ) : null}
       {resource ? (
-        <section key={resource.id} className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
+        <FileUsageProvider
+          key={resource.id}
+          resourceId={resource.id}
+          fileType={resource.kind === "univer" ? resource.unitType : "blob"}
+          enabled={session.data.authenticated}
+        >
+          <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
           <Suspense
             fallback={
               <div className="grid h-full flex-1 place-items-center">
@@ -182,7 +189,8 @@ function NodePage() {
               />
             )}
           </Suspense>
-        </section>
+          </section>
+        </FileUsageProvider>
       ) : null}
     </>
   );

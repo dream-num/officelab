@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { captureAgentRequestAccepted } from "../../../shared/analytics";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUp, Plus } from "lucide-react";
 import { useRef, useState } from "react";
@@ -53,6 +54,7 @@ export function AgentComposer({ spaceId, starter, focus }: { readonly spaceId?: 
         scope: spaceId || repository ? { kind: "repository", spaceId: spaceId || repository } : { kind: "global" },
         references, mode, model: { providerId: selected.provider.id, modelId: selected.modelId, thinking: selected.provider.kind === "deepseek" ? thinking : null }, text: text.trim(),
       });
+      captureAgentRequestAccepted();
       setPicker(null);
       await navigate({ to: "/agents/$sessionId", params: { sessionId: session.id } });
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }

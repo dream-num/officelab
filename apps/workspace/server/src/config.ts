@@ -2,6 +2,7 @@ import { parseCimdExemptNetworks } from "./modules/identity/client-metadata-docu
 import { resolve } from "node:path";
 import type { S3BlobStoreOptions } from "./integrations/blob/s3-blob-store.js";
 import type { EmailConfig } from "./integrations/email/index.js";
+import { analyticsList, type AnalyticsConfig } from "./integrations/analytics/index.js";
 import type { OAuthClientConfig } from "./modules/identity/oauth-clients.js";
 import { parseMcpResourceUrls, type McpOAuthConfig } from "./modules/identity/mcp-oauth.js";
 import {
@@ -58,6 +59,8 @@ export interface WorkspaceConfig {
   readonly univerLicense?: UniverLicenseCredentials;
   /** Automatic derivative License enrollment; null when disabled or overridden. */
   readonly univerDerivativeLicense?: UniverDerivativeLicenseConfig | null;
+  /** Product analytics; null (the default) sends nothing. */
+  readonly analytics?: AnalyticsConfig | null;
 }
 
 export function loadConfig(
@@ -99,6 +102,7 @@ export function loadConfig(
     throw new Error("DATABASE_PROVIDER=postgres requires BLOB_STORE=s3 for collaboration Sheet blocks");
   }
   const univerLicense = resolveUniverLicense(environment);
+  const analytics = analyticsConfig(environment);
   return {
     host: environment.HOST ?? "127.0.0.1",
     port: integer(environment.PORT, 3020, "PORT"),
@@ -138,9 +142,26 @@ export function loadConfig(
     oauthClients: oauthClientsConfig,
     mcpOAuth: mcpOAuthConfig(environment, publicOrigin),
     univerLicense,
+    analytics,
     univerDerivativeLicense: univerLicenseConfigured(environment)
       ? null
       : derivativeLicenseConfig(environment),
+  };
+}
+
+function analyticsConfig(environment: NodeJS.ProcessEnv): AnalyticsConfig | null {
+  const apiKey = environment.POSTHOG_API_KEY?.trim();
+  if (!apiKey) return null;
+  const host = (environment.POSTHOG_HOST?.trim() || "https://us.i.posthog.com").replace(/\/+$/u, "");
+  if (!URL.canParse(host) || !["http:", "https:"].includes(new URL(host).protocol)) {
+    throw new Error("POSTHOG_HOST must be an HTTP(S) URL");
+  }
+  return {
+    apiKey,
+    host,
+    excludedUserIds: analyticsList(environment.POSTHOG_EXCLUDED_USER_IDS),
+    excludedEmails: analyticsList(environment.POSTHOG_EXCLUDED_EMAILS),
+    excludedEmailDomains: analyticsList(environment.POSTHOG_EXCLUDED_EMAIL_DOMAINS),
   };
 }
 

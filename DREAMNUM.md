@@ -110,7 +110,14 @@ Pro SDK dependencies, and artifact delivery retain their separately defined poli
   `enroll` and `refresh` APIs and the shared License issuance policy consumed by Workspace for automatic
   local runtime licensing. Contract: derivative License protocol in univer-cloud.
 - [`dream-num/helm-chart-private`](https://github.com/dream-num/helm-chart-private) — receives deployment handoff
-  events for Workspace container images. Contract: [deployment workflow](.github/workflows/push.yml).
+  events for Workspace container images. Contract: [deployment workflow](.github/workflows/push.yml). It supplies
+  the server analytics environment (`POSTHOG_API_KEY`, `POSTHOG_HOST`, and optional `POSTHOG_EXCLUDED_*` in the
+  Workspace pod environment); the browser key is injected at image build time from the GitHub secret `POSTHOG_KEY`.
+- **PostHog** (external service) — receives explicit OfficeLab product analytics events from the Workspace
+  Browser and Server, and OfficeLab page/CTA events from `univer.ai`. Both must use the same PostHog project.
+  Events carry only first-party random identifiers, business ids, and non-sensitive flow properties; no file
+  names, content, email addresses, or display names. Contract and metric definitions:
+  [analytics.md](apps/workspace/docs/analytics.md).
 
 ## Authoritative sources
 
@@ -244,6 +251,13 @@ Pro SDK dependencies, and artifact delivery retain their separately defined poli
   persisted login session and does not pass a browser cookie, password, or OAuth access token through the agent.
 - OAuth secrets, trusted Bot credentials, registry credentials, production licenses, and deployment credentials are
   environment or build configuration and must not be committed to the repository.
+- Product analytics uses the public PostHog project key in browser builds (supplied at image build time) and a
+  server key in the Workspace pod environment. Analytics events contain first-party random identifiers (device,
+  website-visitor, flow, session), business ids, and non-sensitive properties; no file names, content, email
+  addresses, or display names. Browser analytics respects GPC/DNT, excludes internal/test accounts via
+  configuration, and is disabled when no key is configured. Server analytics sends with GeoIP disabled so events
+  never fall back to the pod egress IP; the country comes from `users.country_code` or the request's CloudFront
+  Viewer Location.
 - Workspace derivative License installation state (install ID, install token, installation private key, and cached
   License) lives only in `.data/univer-license-install.json` on the deployment. The product manifest in
   `apps/workspace/server/src/integrations/univer/derivative-manifest.txt` is committed build input and is not a

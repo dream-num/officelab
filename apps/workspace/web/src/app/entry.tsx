@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { routeTree } from "../routeTree.gen";
 import { Providers, queryClient } from "./providers";
 import { HtmlViewRenderCheckHost } from "../features/html-views/render-check-host";
+import { startOfficelabAnalytics } from "../shared/analytics";
 
 import "@fontsource-variable/inter";
 import "./styles/global.css";
@@ -20,6 +21,9 @@ declare module "@tanstack/react-router" {
     router: typeof router;
   }
 }
+
+// Records the first product screen and restores the seven-day website visitor attribution.
+startOfficelabAnalytics();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Application root element is missing");
