@@ -95,7 +95,7 @@ const image = await doc.insertImage({
   imageSourceType: api.Enum.ImageSourceType.BASE64,
   width: 320,
   height: 180,
-  wrappingStyle: api.Enum.DocsImageWrappingStyle.INLINE,
+  wrappingStyle: api.Enum.TextWrappingStyle.INLINE,
   textRange: {
     startOffset: range.startOffset,
     endOffset: range.startOffset,
@@ -213,7 +213,7 @@ task.
 ## Inspect and verify
 
 - `inspect` with target `document` for the Doc Unit in its Worktree reports title, mode, paragraph and character counts, structural features, and paragraph previews.
-- `inspect` with target `paragraph` and one or more paragraph indexes or IDs for the Doc Unit in its Worktree reports full text, paragraph style, list membership, and text-run summaries. Indexes are zero-based.
+- `inspect` with target `paragraph` and one or more paragraph indexes or IDs for the Doc Unit in its Worktree reports full text, paragraph style, list membership, and text-run summaries. Selectors are `index:N`, starting at 1, or `id:<id>`; the `index` in the JSON result starts at 0. The first paragraph is `index:1` and comes back with `"index": 0`.
 - For fine-grained reads, use read-only execute: `return doc.getParagraphs().map((p) => p.getText());`.
 
 Logical inspection cannot reveal actual wrapping or pagination. For layout-sensitive work, render PNGs with `screenshot` before following the core Skill's "Finish the task" steps. Imported DOCX paragraphs may lack persistent paragraph ids, in which case inspect falls back to a zero-based index; paragraphs created or edited in the same session have stable ids.
