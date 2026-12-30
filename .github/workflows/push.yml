@@ -41,49 +41,20 @@ jobs:
           COMMIT_SHA: ${{ inputs.release_tag == '' && github.sha || '' }}
         run: |
           set -euo pipefail
-          if [[ "$CURRENT_REF" != "refs/heads/main" ]]; then
-            echo "Deploy Workspace must run from refs/heads/main (got: $CURRENT_REF)" >&2
-            exit 1
-          fi
+          [[ "$CURRENT_REF" == "refs/heads/main" ]] || { echo "Deploy Workspace must run from refs/heads/main" >&2; exit 1; }
           if [[ -n "$RELEASE_TAG" && ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "release_tag must use stable vX.Y.Z form" >&2
             exit 1
           fi
-          PAYLOAD="$(jq -nc \
+          BRIDGE_RUN_URL="$(jq -nc \
             --arg environment "$TARGET_ENV" \
             --arg release_tag "$RELEASE_TAG" \
             --arg commit_sha "$COMMIT_SHA" \
-            '{ref: "main", inputs: {environment: $environment, release_tag: $release_tag, commit_sha: $commit_sha, deploy_k8s: "true"}, return_run_details: true}')"
-          TMP_BODY="$(mktemp)"
-          trap 'rm -f "$TMP_BODY"' EXIT
-          HTTP_CODE="$(curl -sS -w '%{http_code}' -o "$TMP_BODY" \
-            -X POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/dream-num/public-build-bridge/actions/workflows/deploy-officelab-cn-bridge.yml/dispatches" \
-            -d "$PAYLOAD")"
-          if [[ "$HTTP_CODE" != "200" && "$HTTP_CODE" != "204" ]]; then
-            ERR_MSG="$(jq -r '.message // empty' "$TMP_BODY" 2>/dev/null || true)"
-            echo "Bridge dispatch failed with HTTP ${HTTP_CODE}${ERR_MSG:+: $ERR_MSG}" >&2
-            exit 1
-          fi
-          if [[ "$HTTP_CODE" == "200" ]]; then
-            BRIDGE_RUN_URL="$(jq -r '.html_url // empty' "$TMP_BODY" 2>/dev/null || true)"
-            if [[ ! "$BRIDGE_RUN_URL" =~ ^https://github\.com/dream-num/public-build-bridge/actions/runs/[0-9]+$ ]]; then
-              echo "Unexpected bridge run html_url returned by workflow_dispatch API" >&2
-              exit 1
-            fi
-            echo "Dispatched CN bridge deployment for environment=${TARGET_ENV} release_tag=${RELEASE_TAG:-main}: ${BRIDGE_RUN_URL}"
-            {
-              echo "### CN Bridge Deployment Dispatched"
-              echo ""
-              echo "- **Environment:** \`${TARGET_ENV}\`"
-              echo "- **Target:** \`${RELEASE_TAG:-main}\`"
-              echo "- **Bridge Run:** [View workflow run](${BRIDGE_RUN_URL})"
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Dispatched CN bridge deployment for environment=${TARGET_ENV} release_tag=${RELEASE_TAG:-main} (HTTP 204, no run details returned)."
+            '{ref: "main", inputs: {environment: $environment, release_tag: $release_tag, commit_sha: $commit_sha, deploy_k8s: "true"}, return_run_details: true}' \
+            | gh api -X POST "repos/dream-num/public-build-bridge/actions/workflows/deploy-officelab-cn-bridge.yml/dispatches" --input - --jq '.html_url // empty')"
+          echo "Dispatched CN bridge (${TARGET_ENV}, ${RELEASE_TAG:-main})${BRIDGE_RUN_URL:+: $BRIDGE_RUN_URL}"
+          if [[ "$BRIDGE_RUN_URL" =~ ^https://github\.com/dream-num/public-build-bridge/actions/runs/[0-9]+$ ]]; then
+            echo "CN Bridge Run: [View workflow run](${BRIDGE_RUN_URL})" >> "$GITHUB_STEP_SUMMARY"
           fi
 
   build-docker-image:
@@ -101,10 +72,7 @@ jobs:
         env:
           CURRENT_REF: ${{ github.ref }}
         run: |
-          if [[ "$CURRENT_REF" != "refs/heads/main" ]]; then
-            echo "Deploy Workspace must run from refs/heads/main (got: $CURRENT_REF)" >&2
-            exit 1
-          fi
+          [[ "$CURRENT_REF" == "refs/heads/main" ]] || { echo "Deploy Workspace must run from refs/heads/main" >&2; exit 1; }
 
       - name: Build and push images
         id: build
