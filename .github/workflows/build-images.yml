@@ -86,10 +86,21 @@ jobs:
           set -euo pipefail
           HEAD_SHA="$(git rev-parse HEAD)"
           if [[ -n "$RELEASE_TAG" || -n "$COMMIT_SHA" ]]; then
-            STATUS="$(curl -fsSL "https://api.github.com/repos/dream-num/officelab/compare/main...${HEAD_SHA}" | jq -r '.status')"
-            if [[ "$STATUS" != "behind" && "$STATUS" != "identical" ]]; then
-              echo "Target commit $HEAD_SHA must be contained in main (compare status: $STATUS)" >&2
+            MAIN_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+            if [[ ! "$MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Failed to resolve origin refs/heads/main" >&2
               exit 1
+            fi
+            if [[ "$HEAD_SHA" != "$MAIN_SHA" ]]; then
+              if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+                git fetch --no-tags --filter=tree:0 --unshallow origin refs/heads/main
+              else
+                git fetch --no-tags --filter=tree:0 origin refs/heads/main
+              fi
+              if ! git merge-base --is-ancestor "$HEAD_SHA" FETCH_HEAD; then
+                echo "Target commit $HEAD_SHA must be contained in main (origin/main: $(git rev-parse FETCH_HEAD))" >&2
+                exit 1
+              fi
             fi
           fi
           if [[ -n "$RELEASE_TAG" ]]; then
