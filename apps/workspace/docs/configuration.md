@@ -168,9 +168,9 @@ use the same PostHog project so website visits can be joined with registrations.
 | `POSTHOG_HOST` | `https://us.i.posthog.com` | PostHog ingestion host. |
 | `POSTHOG_EXCLUDED_USER_IDS` | Empty | Comma-separated internal or test user ids excluded from server events. |
 | `POSTHOG_EXCLUDED_EMAILS`, `POSTHOG_EXCLUDED_EMAIL_DOMAINS` | Empty | Comma-separated addresses or domains excluded where the server knows the address (registration and email sign-in). For complete coverage also configure PostHog project Internal and test filters. |
-| `VITE_POSTHOG_KEY` | Build-time | Browser project key. The Docker build accepts it as a build argument; CI passes the GitHub secret `POSTHOG_KEY`. |
-| `VITE_POSTHOG_HOST` | Build-time `https://us.i.posthog.com` | Browser ingestion host; CI passes the GitHub variable `POSTHOG_HOST`. |
-| `VITE_POSTHOG_EXCLUDED_USER_IDS` | Build-time | Comma-separated user ids excluded in the browser; CI passes the GitHub variable `POSTHOG_EXCLUDED_USER_IDS`. |
+| `VITE_POSTHOG_KEY` | Build-time | Browser project key. The Docker build accepts it as a build argument; CI passes the target build environment's GitHub secret `POSTHOG_KEY`. |
+| `VITE_POSTHOG_HOST` | Build-time `https://us.i.posthog.com` | Browser ingestion host; CI passes the target build environment's GitHub variable `POSTHOG_HOST`. |
+| `VITE_POSTHOG_EXCLUDED_USER_IDS` | Build-time | Comma-separated user ids excluded in the browser; CI passes the target build environment's GitHub variable `POSTHOG_EXCLUDED_USER_IDS`. |
 
 The browser respects Global Privacy Control and Do Not Track. Analytics sends only explicit events
 with an allowed property set, and never collects file names, file content, email addresses, or

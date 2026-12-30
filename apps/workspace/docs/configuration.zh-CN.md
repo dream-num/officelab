@@ -163,9 +163,9 @@ OfficeLab 向 PostHog 发送显式产品分析事件。未配置 key 时服务�
 | `POSTHOG_HOST` | `https://us.i.posthog.com` | PostHog 上报地址。 |
 | `POSTHOG_EXCLUDED_USER_IDS` | 空 | 逗号分隔的内部/测试用户 id，服务端事件排除。 |
 | `POSTHOG_EXCLUDED_EMAILS`、`POSTHOG_EXCLUDED_EMAIL_DOMAINS` | 空 | 逗号分隔的邮箱/邮箱域，在服务端能拿到邮箱的调用点（注册、邮箱验证码登录）排除。要完全覆盖所有来源，同时配置 PostHog 项目的 Internal and test filters。 |
-| `VITE_POSTHOG_KEY` | 构建期 | 浏览器 project key；Docker 构建接受为 build-arg，CI 取 GitHub secret `POSTHOG_KEY`。 |
-| `VITE_POSTHOG_HOST` | 构建期，默认 `https://us.i.posthog.com` | 浏览器上报地址；CI 取 GitHub variable `POSTHOG_HOST`。 |
-| `VITE_POSTHOG_EXCLUDED_USER_IDS` | 构建期 | 逗号分隔的浏览器端排除用户 id；CI 取 GitHub variable `POSTHOG_EXCLUDED_USER_IDS`。 |
+| `VITE_POSTHOG_KEY` | 构建期 | 浏览器 project key；Docker 构建接受为 build-arg，CI 取对应部署构建环境的 GitHub secret `POSTHOG_KEY`。 |
+| `VITE_POSTHOG_HOST` | 构建期，默认 `https://us.i.posthog.com` | 浏览器上报地址；CI 取对应部署构建环境的 GitHub variable `POSTHOG_HOST`。 |
+| `VITE_POSTHOG_EXCLUDED_USER_IDS` | 构建期 | 逗号分隔的浏览器端排除用户 id；CI 取对应部署构建环境的 GitHub variable `POSTHOG_EXCLUDED_USER_IDS`。 |
 
 浏览器遵守 Global Privacy Control 与 Do Not Track，只发送显式事件和允许的属性，不采集文件名、
 文件内容、邮箱或展示名。需要浏览器事件的国家维度时，在 PostHog 项目开启 GeoIP。
