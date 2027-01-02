@@ -200,7 +200,7 @@ export function createCollaborationGateway(options: {
   }
 
   commentService.use("listComments", async (context, next) => {
-    await requireCommentAccess(access, context.userID, context.request.unitID, previewUserIdOf(context.customData));
+    await requireCommentAccess(access, worktrees, context.userID, context.request.unitID, previewUserIdOf(context.customData));
     await next();
   });
   const authorizeCommentWrite = async (
@@ -210,7 +210,7 @@ export function createCollaborationGateway(options: {
     },
     next: () => Promise<void>
   ) => {
-    await requireCommentAccess(access, context.userID, context.request.unitID);
+    await requireCommentAccess(access, worktrees, context.userID, context.request.unitID);
     await next();
   };
   // Workspace does not validate comment attachment ownership or delivery yet, so reject attachment IDs at write boundaries.
@@ -224,7 +224,7 @@ export function createCollaborationGateway(options: {
     },
     next: () => Promise<void>
   ) => {
-    await requireCommentAccess(access, context.userID, context.request.unitID);
+    await requireCommentAccess(access, worktrees, context.userID, context.request.unitID);
     if (context.request.attachments && context.request.attachments.length > 0) {
       throw new CollabError("INVALID_REQUEST", "Comment attachments are not supported.");
     }
@@ -236,7 +236,7 @@ export function createCollaborationGateway(options: {
   commentService.use("editComment", authorizeCommentContentWrite);
   commentService.use("setCommentReaction", authorizeCommentWrite);
   commentService.use("deleteComment", async (context, next) => {
-    await authorizeCommentDelete(access, context);
+    await authorizeCommentDelete(access, worktrees, context);
     await next();
   });
 
@@ -647,15 +647,23 @@ function previewUserIdOf(customData: CustomData | undefined): string | undefined
   return typeof customData?.previewUserId === "string" ? customData.previewUserId : undefined;
 }
 
+async function resolveUnitAccess(
+  access: AccessResolver,
+  userId: string,
+  unitId: string,
+  previewUserId?: string,
+) {
+  return await access.resolveUnitContent(userId, unitId) ??
+    (previewUserId !== undefined ? await access.resolveUnitContent(previewUserId, unitId) : null);
+}
+
 async function requireUnitAccess(
   access: AccessResolver,
   userId: string,
   unitId: string,
   previewUserId?: string,
 ): Promise<ResourceContentAccess> {
-  const resource =
-    await access.resolveUnitContent(userId, unitId) ??
-    (previewUserId !== undefined ? await access.resolveUnitContent(previewUserId, unitId) : null);
+  const resource = await resolveUnitAccess(access, userId, unitId, previewUserId);
   if (!resource?.capabilities.openContent) {
     throw new CollabError("PERMISSION_DENIED", "Cannot read this unit.");
   }
@@ -737,34 +745,39 @@ function protocolUnitType(unitType: UnitType | null): UniverType {
 
 async function requireCommentAccess(
   access: AccessResolver,
+  worktrees: WorktreesModule,
   userId: string,
   unitId: string,
   previewUserId?: string,
-): Promise<ResourceContentAccess> {
-  const resource = await requireUnitAccess(access, userId, unitId, previewUserId);
+): Promise<{ canModerate: boolean }> {
+  const resource = await resolveUnitAccess(access, userId, unitId, previewUserId);
+  if (!resource && await worktrees.canReviewLocalUnit(userId, unitId)) {
+    return { canModerate: false };
+  }
+  if (!resource?.capabilities.openContent) {
+    throw new CollabError("PERMISSION_DENIED", "Cannot read this unit.");
+  }
   if (resource.kind !== "univer" || resource.unitType === null) {
     throw new CollabError(
       "INVALID_REQUEST",
       "Thread Comments are available only for Univer Units."
     );
   }
-  return resource;
+  return { canModerate: resource.role === "owner" || resource.role === "admin" };
 }
 
 async function authorizeCommentDelete(
   access: AccessResolver,
+  worktrees: WorktreesModule,
   context: DeleteCommentMiddlewareContext
 ): Promise<void> {
-  const resource = await requireCommentAccess(
+  const { canModerate } = await requireCommentAccess(
     access,
+    worktrees,
     context.userID,
     context.request.unitID
   );
-  if (
-    context.target.authorUserID !== context.userID &&
-    resource.role !== "owner" &&
-    resource.role !== "admin"
-  ) {
+  if (context.target.authorUserID !== context.userID && !canModerate) {
     throw new CollabError(
       "PERMISSION_DENIED",
       "Only the comment author or a Resource administrator can delete it."

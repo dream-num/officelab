@@ -3053,6 +3053,49 @@ describe("content permission integration", () => {
     ).toMatchObject({ worktree: { state: "merged" }, operation: { state: "completed" } });
   });
 
+  it("lets a reviewer comment on a Worktree-local Unit", async () => {
+    const f = await fixture("sheet", undefined, true);
+    const tree = await f.application.worktrees.create(f.owner.id, "review-comment-create-0001", {
+      kind: "team", teamSpaceId: f.space.id, visibility: "space", name: "Proposal", summary: null,
+    });
+    const worktreeId = tree.body.id;
+    const added = await f.application.worktrees.addUnit(f.owner.id, worktreeId, "review-comment-unit-0001", {
+      source: "worktree", name: "Draft", unitType: "doc", targetSpaceId: f.space.id, targetParentNodeId: null,
+    });
+    const { unitId } = added.body.unit;
+    expect(await f.application.worktrees.authorizeProtocol({
+      userId: f.viewer.id, worktreeId, unitId, write: true,
+    })).toBe(false);
+
+    const write = (user: typeof f.viewer, action: Parameters<typeof commentWrite>[2], body: object) =>
+      commentWrite(f.origin, user.cookie, action, { memberId: user.id, unitId, ...body });
+    const list = (cookie: string) => fetch(`${f.origin}/universer-api/comment/unit/${unitId}/list`, {
+      headers: { cookie },
+    });
+    const root = { content: "Review the draft", mention: [] };
+    const response = await write(f.viewer, "add", root);
+    expect(response.status).toBe(200);
+    const { comment: { threadId } } = await response.json() as { comment: { threadId: string } };
+    const listed = await list(f.viewer.cookie);
+    expect(listed.status).toBe(200);
+    await expect(listed.json()).resolves.toMatchObject({
+      comments: { [threadId]: { replies: [{ content: root.content }] } },
+    });
+    const reply = async (user: typeof f.viewer, content: string) => {
+      const result = await write(user, "reply", { threadId, content, mention: [] });
+      expect(result.status).toBe(200);
+      const { reply } = await result.json() as { reply: { replyId: string } };
+      return reply.replyId;
+    };
+    const replyId = await reply(f.viewer, "A follow-up");
+    expect((await write(f.viewer, "edit", { threadId, replyId, content: "Updated", mention: [] })).status).toBe(200);
+    const ownerReply = await reply(f.owner, "Addressed");
+    expect((await write(f.viewer, "solved", { threadId, solved: CommentSolvedStatus.Solved })).status).toBe(200);
+    expect((await write(f.viewer, "delete", { threadId, replyId: ownerReply })).status).toBe(403);
+    expect((await list(f.outsider.cookie)).status).toBe(403);
+    expect((await write(f.outsider, "add", root)).status).toBe(403);
+  });
+
   it("lets a viewer edit the draft of the Team pull request they authored, inside Trunk protection, and never Trunk", async () => {
     const f = await fixture("sheet", undefined, true);
     const owner = await sheetSubmit(f, f.owner.cookie);

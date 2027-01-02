@@ -1261,6 +1261,11 @@ export function createWorktreesModule(options: {
       };
     },
 
+    async canReviewLocalUnit(userId, unitId) {
+      const worktreeId = await options.repository.findLocalUnitWorktreeId(unitId);
+      return worktreeId !== null && this.authorizeProtocol({ worktreeId, unitId, userId, write: false });
+    },
+
     async authorizeProtocol(input) {
       try {
         const value = await context(input.userId, input.worktreeId);

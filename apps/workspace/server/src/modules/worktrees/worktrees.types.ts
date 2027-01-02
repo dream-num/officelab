@@ -449,6 +449,7 @@ export interface WorktreesModule {
     readonly operation: WorktreeOperationView;
     readonly worktree: WorktreeSummary;
   }>;
+  canReviewLocalUnit(userId: string, unitId: string): Promise<boolean>;
   authorizeProtocol(input: {
     readonly userId: string;
     readonly worktreeId: string;
