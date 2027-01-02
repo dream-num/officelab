@@ -290,6 +290,19 @@ export class SqliteWorktreesRepository implements WorktreesRepository {
     return row?.id ?? null;
   }
 
+  async findLocalUnitWorktreeId(unitId: string): Promise<string | null> {
+    const row = this._database.connection
+      .prepare(
+        `SELECT mapping.worktree_id FROM worktree_units AS mapping
+         JOIN worktree_node_intents AS intent
+           ON intent.worktree_id = mapping.worktree_id AND intent.unit_id = mapping.unit_id
+         WHERE mapping.unit_id = ? AND mapping.source = 'worktree'
+           AND intent.activated_at IS NULL AND intent.discarded_at IS NULL`
+      )
+      .get(unitId) as { worktree_id: string } | undefined;
+    return row?.worktree_id ?? null;
+  }
+
   async units(worktreeId: string): Promise<WorktreeUnitRow[]> {
     return this._database.connection
       .prepare(

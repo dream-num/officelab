@@ -166,6 +166,7 @@ export interface WorktreesRepository {
     readonly updatedAt: number;
   }): Promise<boolean>;
   findIssueId(teamSpaceId: string, number: number): Promise<string | null>;
+  findLocalUnitWorktreeId(unitId: string): Promise<string | null>;
   units(worktreeId: string): Promise<WorktreeUnitRow[]>;
   addTrunkUnit(input: {
     readonly worktreeId: string;
